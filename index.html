@@ -25,7 +25,7 @@
     <div>
       <h1>Contracts with proven behaviour</h1>
       <p class="lead">Ethotype is an open protocol. Anyone can publish a rule, anyone can prove it for a contract, and you check the proof on your own machine.</p>
-      <p class="acts"><a class="btn" href="#explore">Explore the proofs</a><button class="cmd" data-copy="npm install -g ethotype"><code>npm install -g ethotype</code></button></p>
+      <p class="acts"><a class="btn" href="#explore">Explore the proofs</a></p>
     </div>
     <div class="pic">
       <svg viewBox="0 0 400 430" role="img" aria-label="Three layers: a rule on top, a proof in the middle, a contract at the bottom">
@@ -45,27 +45,6 @@
     <h2>What is proven so far</h2>
     <div id="latest"></div>
     <p><a class="more" href="#explore">Look up a name, a contract or a rule</a></p>
-  </section>
-
-  <section class="band night">
-    <h2>Three commands</h2>
-    <div class="trio">
-      <div><h3>Read the rules of a publisher</h3>
-<pre><b>ethotype list johba37.eth</b>
-sole-spending-permission
-sole-exit-permission-48h
-expected-safe-implementation</pre></div>
-      <div><h3>Check a contract</h3>
-<pre><b>ethotype check \
-  winterlock.app/exact-transfer \
-  0x6B175474E89094C44Da98b954EedeAC495271d0F</b>
-<i>PASS</i></pre></div>
-      <div><h3>Publish under your own name</h3>
-<pre><b>ethotype publish --domain you.eth</b>
-Name:   you.eth
-Key:    eth.ethotype
-Value:  ipfs://bafkrei…</pre></div>
-    </div>
   </section>
 
   <section class="band">

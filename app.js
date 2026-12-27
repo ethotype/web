@@ -62,17 +62,15 @@ const pages = {
   publisher(p) {
     const at = read.isName(p.name) && read.place(p.name)
     return [h('h1', {}, at ? p.name : 'A root of rules and proofs'),
-      facts([['Root', p.root], at && ['Record', at.kind + ' ' + at.key], ['Rules', String(p.rules.length)], ['Proofs', String(p.proofs.length)]].filter(Boolean)),
+      facts([['Root', p.root], ['Rules', String(p.rules.length)], ['Proofs', String(p.proofs.length)]].filter(Boolean)),
       p.missing ? h('p', { class: 'none' }, 'One list of proofs could not be read.') : null,
-      h('h2', {}, 'Rules'), h('div', { class: 'pub' }, p.rules.map(r => line(p, r))),
-      h('h2', {}, 'On your machine'), run('ethotype list ' + p.name)]
+      h('h2', {}, 'Rules'), h('div', { class: 'pub' }, p.rules.map(r => line(p, r)))]
   },
   rule(cid, found) {
     const r = found?.r || { label: 'A rule', cid }, proofs = proofsOf(x => x.rule === cid)
     return [h('h1', {}, r.summary || r.label), h('p', { class: 'id' }, found ? found.p.name + '/' + r.label : cid),
       r.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
       h('h2', {}, 'Proofs'), h('div', { class: 'chips', style: 'max-width:520px' }, proofs.length ? proofs.map(chip) : h('p', { class: 'none' }, 'No proof yet')),
-      h('h2', {}, 'Check a contract'), run(command(cid)),
       data.lean[cid] ? [h('h2', {}, 'The rule in Lean'), h('div', { class: 'box' }, h('pre', {}, data.lean[cid]))] : null,
       facts([['ID', cid]])].flat()
   },
@@ -83,8 +81,7 @@ const pages = {
       h('p', { class: 'text' }, h('a', { href: '#' + x.rule }, found?.r.summary || short(x.rule))),
       needs ? h('p', { class: 'text' }, `You name the ${wallet(found?.r).join(' and the ') || 'values'}, and the check decides with this one proof.`) : null,
       facts([['Proof', x.cid], ['Contract', bytes(x.size) + ', SHA-256 ' + x.contract], ['Address', at],
-        ['Size', bytes(x.packed)], ['Checked', data.checked[x.cid] && 'with ethotype on ' + data.day]]),
-      h('h2', {}, 'Check it yourself'), run(command(x.rule, at || (needs ? '0x…' : 'runtime.hex')))]
+        ['Size', bytes(x.packed)], ['Checked', data.checked[x.cid] && 'with ethotype on ' + data.day]])]
   },
   contract(hash, address) {
     const proofs = proofsOf(x => x.contract === hash)
@@ -92,8 +89,7 @@ const pages = {
     return [h('h1', {}, data.contracts[hash]?.name || 'Contract ' + short(address || hash)),
       facts([['Address', at], ['Code', 'SHA-256 ' + hash]]),
       h('h2', {}, 'Proven rules'),
-      proofs.length ? h('div', { class: 'pub' }, proofs.map(x => { const f = ruleOf(x.rule); return h('div', { class: 'rule' }, h('a', { href: '#' + x.rule }, f?.r.summary || short(x.rule)), h('div', { class: 'chips' }, h('a', { class: 'chip', href: '#' + x.cid }, h('span', {}, 'Open the proof'), verdict(x)))) })) : h('p', { class: 'none' }, 'No proof yet'),
-      h('h2', {}, 'Prove another rule'), run('ethotype init johba37.eth/sole-exit-permission-48h')]
+      proofs.length ? h('div', { class: 'pub' }, proofs.map(x => { const f = ruleOf(x.rule); return h('div', { class: 'rule' }, h('a', { href: '#' + x.rule }, f?.r.summary || short(x.rule)), h('div', { class: 'chips' }, h('a', { class: 'chip', href: '#' + x.cid }, h('span', {}, 'Open the proof'), verdict(x)))) })) : h('p', { class: 'none' }, 'No proof yet')]
   },
   all() {
     return known().map(section)
