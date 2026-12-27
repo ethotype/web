@@ -17,9 +17,13 @@ const host = url => url.replace(/^https?:\/\//, '')
 let data = { day: '', indexers: [], names: {}, checked: {}, contracts: {}, lean: {}, blocks: {} }
 const publishers = new Map()   // names that this page has read by itself
 
-async function load(name) {
-  if (publishers.has(name)) return publishers.get(name)
-  const p = await read.publisher(name, data.names[name])
+/** live: what the name says now. Until that is there, or if nobody answers, the state that came with the page counts. */
+async function load(name, live) {
+  const old = publishers.get(name)
+  if (old && (old.live || !live)) return old
+  let p
+  try { p = await read.publisher(name, live ? undefined : data.names[name]) } catch (e) { if (old) return old; throw e }
+  p.live = live
   // The first line of a proof has to say the same as the list that names it
   p.proofs = (await Promise.all(p.proofs.slice(0, 60).map(async x => {
     const proof = await read.proof(x.cid).catch(() => ({}))
@@ -155,7 +159,7 @@ const pages = {
     const at = read.isName(name), list = f.proofs.length ? f.proofs : (p?.proofs || []).map(x => ({ ...x, by: name, seen: Date.now() / 1000, checked: !!data.checked[x.cid] }))
     for (const r of p?.rules || []) known.rules[r.cid] ??= { ...r, by: name, proofs: list.filter(x => x.rule === r.cid).length }
     const rules = p ? p.rules.map(r => r.cid) : Object.keys(f.rules).filter(cid => f.rules[cid].by === name)
-    const button = p && at && wide && f.heard && !f.listed ? h('p', {}, h('button', { class: 'btn', onclick: async () => {
+    const button = p?.live && at && f.heard && !f.listed && p.rules.length + p.proofs.length ? h('p', {}, h('button', { class: 'btn', onclick: async () => {
       button.replaceChildren('Reading…')
       try { await add(name); await show() } catch (e) { button.replaceChildren(e.message + '.') }
     } }, 'List this name')) : null
@@ -163,7 +167,7 @@ const pages = {
       h('p', { class: 'text none' }, counts({ proofs: Math.max(list.length, f.writers[0]?.proofs || 0), rules: rules.length })),
       list.length ? [h('h2', {}, 'Proofs'), rows(list, 'who'), more({ by: name }, f)] : null,
       rules.length ? [h('h2', {}, 'Rules'), h('ol', { class: 'feed' }, rules.map(rule)), run('ethotype list ' + name)] : null,
-      p ? facts([['Root', p.root]]) : null].flat()
+      p ? facts([['Root', p.root], ['Notices about models', p.top.notices]]) : null].flat()
   },
   rule(cid, f, inputs) {
     const r = known.rules[cid]
@@ -197,7 +201,7 @@ const pages = {
 async function answer(q, wide) {
   const inputs = cid => read.inputs(cid).catch(() => [])
   if (read.isName(q)) {
-    const [p, f] = await Promise.allSettled([wide || data.names[q] ? load(q) : Promise.reject(), feed({ by: q }, wide)])
+    const [p, f] = await Promise.allSettled([wide || data.names[q] ? load(q, wide) : Promise.reject(), feed({ by: q }, wide)])
     if (p.status === 'rejected' && !f.value?.proofs.length && !f.value?.writers.length) throw p.reason
     return pages.name(q, p.value, f.value, wide)
   }
@@ -219,7 +223,7 @@ async function answer(q, wide) {
   if (x) return pages.proof(x, await inputs(x.rule))
   if (!wide) return null
   if (q.startsWith('bafy')) { const b = read.cbor(await read.block(q)); if (!b.predicate) throw Error('This ID is no rule, proof or root'); return pages.rule(q, about, await inputs(q)) }
-  if ((await read.block(q))[0] === 123) return pages.name(q, await load(q), about, wide)
+  if ((await read.block(q))[0] === 123) return pages.name(q, await load(q, true), about, wide)
   const proof = await read.proof(q)
   return pages.proof(proof, await inputs(proof.rule))
 }
@@ -275,7 +279,7 @@ const ready = (async () => {
   read.GATEWAYS.unshift(...data.indexers)
   Object.assign(known.contracts, data.contracts)
   $('tries').replaceChildren(...[...Object.keys(data.names), ...Object.values(data.contracts).filter(c => c.address).map(c => c.name)].map(n => h('a', { class: 'tag', href: '#' + n }, n)))
-  await Promise.allSettled(Object.keys(data.names).map(load))
+  await Promise.allSettled(Object.keys(data.names).map(name => load(name)))
   chain(Object.keys(data.names).find(n => publishers.get(n)?.proofs.length))
 })()
 
