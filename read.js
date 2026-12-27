@@ -172,7 +172,7 @@ async function unpack(doc) {
     const v = todo.pop()
     if (v instanceof Link) {
       const data = inside.get(hex(unbase32(v.cid.slice(1)).subarray(4)))
-      if (!data || seen.has(v.cid)) continue
+      if (!data || !isCid(v.cid) || seen.has(v.cid)) continue
       seen.add(v.cid)
       files.put(v.cid, data) || kept.set(v.cid, data.slice())
       if (v.cid.startsWith('bafy')) try { todo.push(decode(data)) } catch {}

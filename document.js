@@ -66,13 +66,29 @@ export function decode(data) {
       }
       return map
     }
-    const inside = read(deep + 1)
-    if (n !== 42 || low !== 24 || !(inside instanceof Uint8Array) || inside.length !== 37 || inside[0]) no('a link')
+    // The bytes of a link are a part of it and no level of their own
+    const inside = n === 42 && data[at] >> 5 === 2 ? read(deep) : null
+    if (!inside || inside[0] !== 0 || !anyCid(inside.subarray(1))) no('a link')
     return new Link(base32(inside.subarray(1)))
   }
   const value = read(0)
   if (at !== data.length) no('something follows it')
   return value
+}
+
+/** A key that nobody knows yet can link anything: any codec and any hash, or the old CIDs that begin with Qm. */
+function anyCid(data) {
+  let at = 0
+  const number = () => {
+    for (let n = 0, i = 0; i < 9; i++) {
+      const x = data[at++]
+      if (x === undefined) return
+      n += (x & 127) * 2 ** (7 * i)
+      if (x < 128) return x || !i ? n : undefined
+    }
+  }
+  if (number() === 1) return number() !== undefined && number() !== undefined && number() === data.length - at
+  return data.length === 34 && data[0] === 0x12 && data[1] === 0x20
 }
 
 export function encode(value) {
@@ -100,9 +116,13 @@ export function encode(value) {
 // ---- The form of each list ----
 
 const link = codec => v => v instanceof Link && compare(id(v).subarray(0, 4), [1, codec, 0x12, 0x20]) === 0
-const line = most => v => typeof v === 'string' && v !== '' && [...v].length <= most && !/[\p{C}\p{Zl}\p{Zp}]/u.test(v)
-const name = v => typeof v === 'string' && v.length < 64 && /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(v) && !isCid(v)
-export const isId = v => typeof v === 'string' && v.startsWith('bafyrei') && isCid(v) && base32(unbase32(v.slice(1))) === v
+// Control characters, spaces that are not the usual one, and what nobody sees. Written out, because a category of
+// Unicode has other characters in another version, and then two readers would not agree on a document.
+const HIDDEN = /[\0-\x1f\x7f-\xa0\xad\u0600-\u0605\u061c\u06dd\u070f\u0890\u0891\u08e2\u1680\u180e\u2000-\u200f\u2028-\u202f\u205f-\u2064\u2066-\u206f\u3000\ue000-\uf8ff\ufeff\ufff9-\ufffb\u{110bd}\u{110cd}\u{13430}-\u{1343f}\u{1bca0}-\u{1bca3}\u{1d173}-\u{1d17a}\u{e0001}\u{e0020}-\u{e007f}\u{f0000}-\u{ffffd}\u{100000}-\u{10fffd}]/u
+const line = most => v => typeof v === 'string' && v !== '' && [...v].length <= most && !HIDDEN.test(v)
+const name = v => typeof v === 'string' && v.length < 64 && /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(v) && !exact(v)
+const exact = v => isCid(v) && base32(unbase32(v.slice(1))) === v
+export const isId = v => typeof v === 'string' && v.startsWith('bafyrei') && exact(v)
 const isProgram = v => typeof v === 'string' && /^[a-z]{1,16}:[0-9a-z.-]{1,64}$/.test(v)
 const like = expression => v => typeof v === 'string' && expression.test(v)
 
@@ -139,7 +159,7 @@ function lists(doc, which) {
       if (key === 'replaced' && row.by && !isId(row.old)) no('a program has no successor here')
       if (key === 'places') {
         if (last && last.chain === row.chain && last.from === row.from && last.fork !== row.fork) no('two forks at one time')
-        if (row.chain.startsWith('eip155:') && row.fork && !/^0x[0-9a-f]{8}$/.test(row.fork)) no('a fork')
+        if (row.chain.startsWith('eip155:') && (!/^eip155:[1-9][0-9]*$/.test(row.chain) || row.fork && !/^0x[0-9a-f]{8}$/.test(row.fork))) no('a chain or a fork')
       }
     })
   }
@@ -162,9 +182,9 @@ export function open(data) {
   lists(doc, Object.keys(FIELDS))
   some(doc, 'older', PAGES, link(DAG))
   if (doc.older && !once(doc.older.map(l => l.cid))) no('older')
-  some(doc, 'indexers', 8, v => typeof v === 'string' && v.length < 256 && /^https:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(v))
+  some(doc, 'indexers', 8, v => typeof v === 'string' && v.length < 256 && /^https:\/\/[a-z0-9.-]+(:[1-9]\d{0,4})?$/.test(v) && +(v.split(':')[2] || 1) < 65536)
   if (doc.indexers && !once(doc.indexers)) no('indexers')
-  some(doc, 'blocks', Infinity, v => v instanceof Uint8Array && v.length > 0)
+  some(doc, 'blocks', ROWS, v => v instanceof Uint8Array && v.length > 0)
   return doc
 }
 export function openPage(data) {
@@ -180,7 +200,6 @@ export const listed = doc => (doc.proofs || []).map(r => ({ rule: r.rule.cid, co
 const row = x => ({ rule: new Link(x.rule), contract: Uint8Array.from(x.contract.match(/../g), b => parseInt(b, 16)), claim: x.claim, proof: new Link(x.cid), library: x.library ? new Link(x.library) : undefined, code: x.code ? new Link(x.code) : undefined })
 
 /** Whether a proof can stand in a list at all. */
-const exact = c => isCid(c) && base32(unbase32(c.slice(1))) === c
 export const fits = x => [x.rule, x.cid, x.library, x.code].every(c => !c || exact(c)) && /^[0-9a-f]{64}$/.test(x.contract)
   && Object.entries(row(x)).every(([field, v]) => v === undefined ? !FIELDS.proofs[field][1] : FIELDS.proofs[field][0](v))
 /** Rows in the order that the format wants. */
