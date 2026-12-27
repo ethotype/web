@@ -92,13 +92,14 @@ const json = async cid => JSON.parse(utf8(await block(cid)))
 // Ethereum
 let id = 0
 export async function rpc(method, params, urls = RPCS, fits = v => typeof v === 'string') {
-  return first(urls.map(async url => {
+  const one = async url => {
     const answer = await fetch(url, { method: 'POST', signal: soon(10000), credentials: 'omit', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) })
-    const { result } = await answer.json()
-    if (!fits(result)) throw Error()
+    const { result, error } = await answer.json()
+    if (!fits(result)) throw Object.assign(Error(), { reverted: error?.code === 3 || /revert/i.test(error?.message || ''), data: String(error?.data || '') })
     return result
-  }), 'Ethereum could not be reached')
+  }
+  return urls.length === 1 ? one(urls[0]) : first(urls.map(one), 'Ethereum could not be reached')
 }
 export const code = async address => unhex(await rpc('eth_getCode', [address, 'latest']))
 
@@ -140,7 +141,11 @@ export async function text(name, key = KEY) {
   // No signature covers this answer, so two services have to give the same one
   const seen = new Set()
   return first(RPCS.map(async url => {
-    const value = utf8(unpacked(unpacked(unhex(await rpc('eth_call', [{ to: UNIVERSAL, data }, 'latest'], [url])), 0), 0))
+    let value = ''
+    try { value = utf8(unpacked(unpacked(unhex(await rpc('eth_call', [{ to: UNIVERSAL, data }, 'latest'], [url])), 0), 0)) } catch (e) {
+      // ENS refuses a name that nobody has. 0x556f1830 is something else: the name is kept outside of Ethereum.
+      if (!e.reverted || e.data.startsWith('0x556f1830')) throw e
+    }
     if (RPCS.length > 1 && !seen.has(value)) { seen.add(value); throw Error() }
     return value
   }), 'No two Ethereum services gave the same answer')
