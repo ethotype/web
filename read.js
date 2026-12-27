@@ -3,8 +3,8 @@
 
 export const KEY = 'eth.ethotype'
 const UNIVERSAL = '0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe'
-const RPCS = ['https://ethereum-rpc.publicnode.com', 'https://mainnet.gateway.tenderly.co', 'https://eth.drpc.org']
-const GATEWAYS = ['https://ipfs.filebase.io', 'https://gateway.pinata.cloud', 'https://ipfs.winterlock.app']
+export const RPCS = ['https://ethereum-rpc.publicnode.com', 'https://mainnet.gateway.tenderly.co', 'https://eth.drpc.org']
+export const GATEWAYS = ['https://ipfs.filebase.io', 'https://gateway.pinata.cloud', 'https://ipfs.winterlock.app']
 const DNS = ['https://cloudflare-dns.com/dns-query', 'https://dns.google/resolve']
 const LIMIT = 1 << 20
 
@@ -13,7 +13,7 @@ export const unhex = s => Uint8Array.from(s.replace(/^0x/, '').match(/../g) || [
 export const sha256 = async b => new Uint8Array(await crypto.subtle.digest('SHA-256', b))
 const utf8 = b => new TextDecoder('utf-8', { fatal: true }).decode(b)
 const bytes = s => new TextEncoder().encode(s)
-const join = (...parts) => {
+export const join = (...parts) => {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0))
   let at = 0
   for (const p of parts) { out.set(p, at); at += p.length }
@@ -23,7 +23,7 @@ const join = (...parts) => {
 // CIDs: version 1, base32, SHA-256
 const A32 = 'abcdefghijklmnopqrstuvwxyz234567'
 export const isCid = s => /^baf(krei|yrei)[a-z2-7]{52}$/.test(s)
-function base32(data) {
+export function base32(data) {
   let out = '', bits = 0, value = 0
   for (const x of data) {
     value = value << 8 | x; bits += 8
@@ -31,7 +31,7 @@ function base32(data) {
   }
   return 'b' + (bits ? out + A32[value << 5 - bits & 31] : out)
 }
-function unbase32(text) {
+export function unbase32(text) {
   const out = []
   let bits = 0, value = 0
   for (const c of text) {
@@ -67,7 +67,8 @@ const first = async (tries, what) => {
   try { return await Promise.any(tries) } catch { throw Error(what) }
 }
 
-// Blocks: the ones that came with the page, then every gateway at once
+// Blocks: the ones that are here already, then every gateway at once. A server can keep them in files instead.
+export const files = { get: () => null, put: () => {} }
 const kept = new Map()
 export const keep = blocks => { for (const [cid, data] of Object.entries(blocks)) kept.set(cid, Uint8Array.from(atob(data), c => c.charCodeAt(0))) }
 async function sound(cid, data) {
@@ -76,25 +77,26 @@ async function sound(cid, data) {
 }
 export async function block(cid) {
   if (!isCid(cid)) throw Error('This is not a CID that Ethotype uses')
-  if (kept.has(cid)) return sound(cid, kept.get(cid))
+  const here = kept.get(cid) || files.get(cid)
+  if (here) return sound(cid, here)
   const data = await first(GATEWAYS.map(async g => {
     const answer = await fetch(`${g}/ipfs/${cid}?format=raw`, { signal: soon(12000), credentials: 'omit', referrerPolicy: 'no-referrer' })
     if (!answer.ok || +answer.headers.get('content-length') > LIMIT) throw Error()
     return sound(cid, new Uint8Array(await answer.arrayBuffer()))
   }), 'No IPFS gateway sent this block')
-  kept.set(cid, data)
+  files.put(cid, data) || kept.set(cid, data)
   return data
 }
 const json = async cid => JSON.parse(utf8(await block(cid)))
 
 // Ethereum
 let id = 0
-async function rpc(method, params) {
-  return first(RPCS.map(async url => {
+export async function rpc(method, params, urls = RPCS, fits = v => typeof v === 'string') {
+  return first(urls.map(async url => {
     const answer = await fetch(url, { method: 'POST', signal: soon(10000), credentials: 'omit', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ jsonrpc: '2.0', id: ++id, method, params }) })
     const { result } = await answer.json()
-    if (typeof result !== 'string') throw Error()
+    if (!fits(result)) throw Error()
     return result
   }), 'Ethereum could not be reached')
 }
@@ -135,8 +137,13 @@ export async function text(name, key = KEY) {
   const ask = join(unhex('59d1d43c'), namehash(name), word(64), packed(bytes(key)))
   const head = packed(wire)
   const data = '0x' + hex(join(unhex('9061b923'), word(64), word(64 + head.length), head, packed(ask)))
-  const answer = unhex(await rpc('eth_call', [{ to: UNIVERSAL, data }, 'latest']))
-  return utf8(unpacked(unpacked(answer, 0), 0))
+  // No signature covers this answer, so two services have to give the same one
+  const seen = new Set()
+  return first(RPCS.map(async url => {
+    const value = utf8(unpacked(unpacked(unhex(await rpc('eth_call', [{ to: UNIVERSAL, data }, 'latest'], [url])), 0), 0))
+    if (RPCS.length > 1 && !seen.has(value)) { seen.add(value); throw Error() }
+    return value
+  }), 'No two Ethereum services gave the same answer')
 }
 
 export async function txt(name) {
@@ -170,7 +177,7 @@ async function indexCid(entry) {
     const answer = await fetch(`${g}/ipns/${entry}?format=raw`, { signal: soon(12000), credentials: 'omit' })
     if (!answer.ok) throw Error()
     const data = new Uint8Array(await answer.arrayBuffer()), cid = base32(join([1, 0x71, 0x12, 32], await sha256(data)))
-    kept.set(cid, data)
+    files.put(cid, data) || kept.set(cid, data)
     return cid
   }), 'The list of proofs could not be found')
 }
@@ -180,10 +187,13 @@ export async function publisher(name, root) {
   const top = await json(root)
   if (top.format !== 'pcc-root-v1') throw Error('This block is not the root of a publisher')
   const catalog = top.rules ? await json(top.rules) : { properties: {} }
-  const rules = Object.entries(catalog.properties).map(([label, rule]) => ({ label, ...rule }))
-  const lists = await Promise.allSettled((top.proofs || []).map(async entry => cbor(await block(await indexCid(entry)))))
+  const line = v => typeof v === 'string' ? v.slice(0, 2000) : ''
+  const rules = Object.entries(catalog.properties || {}).filter(([label, rule]) => /^[a-z0-9][a-z0-9-]{0,99}$/.test(label) && isCid(rule?.cid))
+    .map(([label, rule]) => ({ ...rule, label, summary: line(rule.summary), fail: line(rule.fail) }))
+  const lists = await Promise.allSettled((Array.isArray(top.proofs) ? top.proofs : []).slice(0, 4).map(async entry => cbor(await block(await indexCid(entry)))))
   const proofs = lists.flatMap(l => l.status === 'fulfilled' && l.value.format === 'pcc-index-v1' ? Object.entries(l.value.proofs) : [])
     .flatMap(([rule, found]) => Object.entries(found).map(([contract, cid]) => ({ rule, contract, cid })))
+    .filter(x => isCid(x.rule) && isCid(x.cid) && /^[0-9a-f]{64}$/.test(x.contract))
   return { name, root, top, rules, proofs, missing: lists.filter(l => l.status === 'rejected').length }
 }
 

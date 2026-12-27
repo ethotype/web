@@ -1,4 +1,5 @@
 import * as read from './read.js'
+import { table, page } from './feed.js'
 
 const $ = id => document.getElementById(id)
 const h = (tag, props = {}, ...kids) => {
@@ -9,127 +10,225 @@ const h = (tag, props = {}, ...kids) => {
 }
 const short = s => s.length > 20 ? s.slice(0, 10) + '…' + s.slice(-6) : s
 const bytes = n => n.toLocaleString('en') + ' bytes'
+const plural = (n, word) => `${n.toLocaleString('en')} ${word}${n === 1 ? '' : 's'}`
+const counts = ({ proofs, rules }) => [proofs && plural(proofs, 'proof'), rules && plural(rules, 'rule')].filter(Boolean).join(', ')
+const host = url => url.replace(/^https?:\/\//, '')
 
-let data = { start: [], names: {}, checked: {}, contracts: {}, lean: {}, blocks: {} }
-const publishers = new Map()  // name -> what it publishes, or an Error
-const STORE = 'ethotype.names'
-
-const added = () => { try { return JSON.parse(localStorage.getItem(STORE)) || [] } catch { return [] } }
-const remember = name => { try { localStorage.setItem(STORE, JSON.stringify([...new Set([...added(), name])].slice(-12))) } catch {} }
+let data = { day: '', indexers: [], names: {}, checked: {}, contracts: {}, lean: {}, blocks: {} }
+const publishers = new Map()   // names that this page has read by itself
 
 async function load(name) {
   if (publishers.has(name)) return publishers.get(name)
   const p = await read.publisher(name, data.names[name])
-  await Promise.all([
-    ...p.proofs.map(async x => { try { Object.assign(x, await read.proof(x.cid), { fits: true }) } catch { x.claim = '' } }),
-    ...p.rules.map(async r => { r.inputs = await read.inputs(r.cid).catch(() => []) })
-  ])
   // The first line of a proof has to say the same as the list that names it
-  p.proofs = p.proofs.filter(x => x.claim)
+  p.proofs = (await Promise.all(p.proofs.slice(0, 60).map(async x => {
+    const proof = await read.proof(x.cid).catch(() => ({}))
+    return proof.rule === x.rule && proof.contract === x.contract && { ...x, ...proof }
+  }))).filter(Boolean)
   publishers.set(name, p)
   return p
 }
 
-// What is known, over all publishers that are loaded
-const known = () => [...publishers.values()]
-const ruleOf = cid => { for (const p of known()) { const r = p.rules.find(r => r.cid === cid); if (r) return { p, r } } }
-const proofsOf = test => [...new Map(known().flatMap(p => p.proofs).filter(test).map(x => [x.cid, x])).values()]
-const contract = hash => data.contracts[hash]?.name || short(hash)
-const wallet = r => (r?.inputs || []).filter(i => i.startsWith('wallet:')).map(i => i.slice(7))
+// ---- What is new, from this page and from the indexes ----
 
-function verdict(x) {
-  const sure = data.checked[x.cid], needs = wallet(ruleOf(x.rule)?.r)
-  if (x.claim === 'IFF' || x.claim === 'IF') return h('span', { class: sure ? 'v dep' : 'v said' }, (sure ? 'Depends on ' : 'Claims to depend on ') + (needs.join(' and ') || 'live values'))
-  return sure === x.claim ? h('span', { class: 'v ' + x.claim.toLowerCase() }, x.claim) : h('span', { class: 'v said' }, 'Claims ' + x.claim)
+let own
+function local(ask) {
+  if (!own) {
+    const mine = new Map([...publishers].filter(([name]) => data.names[name])), seen = { proofs: {}, rules: {} }, day = Date.parse(data.day) / 1000 || 0
+    for (const [by, p] of mine) {
+      for (const r of p.rules) seen.rules[r.cid] ??= { by, seen: day }
+      for (const x of p.proofs) seen.proofs[x.cid] ??= { by, seen: day, claim: x.claim, size: x.size }
+    }
+    own = table({ publishers: mine, seen, accepted: new Set(Object.keys(data.checked)), refused: new Set() })
+  }
+  const found = page(own, data.contracts, ask)
+  found.proofs.forEach(x => { x.on = data.day })
+  return found
 }
-const chip = x => h('a', { class: 'chip', href: '#' + x.cid }, h('span', {}, contract(x.contract)), verdict(x))
-const line = (p, r) => {
-  const proofs = proofsOf(x => x.rule === r.cid)
-  return h('div', { class: 'rule' },
-    h('div', {}, h('a', { class: 'q', href: '#' + r.cid }, r.summary || r.label), h('small', {}, p.name.length < 40 ? p.name + '/' + r.label : r.label)),
-    h('div', { class: 'chips' }, proofs.length ? proofs.map(chip) : h('span', { class: 'none' }, 'No proof yet')))
+
+/** wide: ask the indexes too. Several of them are put together: the first one that saw a proof says when. */
+async function feed(ask, wide) {
+  const query = new URLSearchParams(Object.entries(ask).filter(([, v]) => v))
+  const answers = wide ? await Promise.allSettled(data.indexers.map(async at => {
+    const answer = await fetch(`${at}/feed?${query}`, { signal: AbortSignal.timeout(8000), credentials: 'omit' })
+    if (!answer.ok) throw Error()
+    const found = await answer.json()
+    found.proofs.forEach(x => { x.checks = x.checked ? [host(at)] : [] })
+    return found
+  })) : []
+  const all = [local(ask), ...answers.filter(a => a.status === 'fulfilled').map(a => a.value)]
+  const rows = new Map(), rules = {}, writers = new Map(), contracts = Object.assign({}, ...all.map(f => f.contracts), data.contracts)
+  for (const f of all) {
+    for (const x of f.proofs) {
+      const key = x.rule + x.contract, old = rows.get(key)
+      rows.set(key, old ? { ...x.seen < old.seen ? x : old, checked: x.checked || old.checked, checks: [...old.checks || [], ...x.checks || []], on: old.on || x.on } : x)
+    }
+    for (const [cid, r] of Object.entries(f.rules)) rules[cid] = { ...r, proofs: Math.max(r.proofs, rules[cid]?.proofs || 0) }
+    for (const w of f.writers) { const old = writers.get(w.name); writers.set(w.name, old ? { ...w, rules: Math.max(w.rules, old.rules), proofs: Math.max(w.proofs, old.proofs) } : w) }
+  }
+  Object.assign(known.contracts, contracts); Object.assign(known.rules, rules)
+  return {
+    proofs: [...rows.values()].sort((a, b) => b.seen - a.seen), rules, contracts, writers: [...writers.values()].sort((a, b) => b.seen - a.seen),
+    open: [...new Set(all.flatMap(f => f.open))].filter(cid => rules[cid] && !rules[cid].proofs),
+    next: Math.max(...all.map(f => f.next || 0)), heard: all.length - 1, listed: all.slice(1).some(f => f.writers.some(w => w.name === ask.by))
+  }
 }
-const section = p => h('section', { class: 'pub' }, h('h2', {}, h('a', { href: '#' + p.name }, p.name.length < 40 ? p.name : short(p.name))), p.rules.map(r => line(p, r)))
+const known = { contracts: {}, rules: {} }
+
+/** Ask the indexes to read a name now. */
+async function add(name, contracts = []) {
+  const answers = await Promise.all(data.indexers.map(at => fetch(at + '/add', { method: 'POST', signal: AbortSignal.timeout(60000), credentials: 'omit', body: JSON.stringify({ name, contracts }) }).then(r => r.json()).catch(() => null)))
+  const said = answers.find(a => a && !a.error) || answers.find(Boolean)
+  if (!said) throw Error('No index answered. Try again in a few minutes')
+  if (said.error) throw Error(said.error)
+  return said
+}
+
+// ---- Pieces of a page ----
+
+const COLORS = ['#2949ed', '#8ea2ff', '#10153a', '#a7c02a', '#e4ff57', '#08a06c', '#ff8a5c', '#c9a2ff']
+function mark(name) {
+  let n = 7
+  for (const c of name) n = (n * 31 + c.charCodeAt(0)) >>> 0
+  n = Math.imul(n ^ n >>> 15, 0x85ebca6b); n = Math.imul(n ^ n >>> 13, 0xc2b2ae35); n = (n ^ n >>> 16) >>> 0
+  const box = h('span', { class: 'mark', 'aria-hidden': 'true' }), ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg')
+  svg.setAttribute('viewBox', '0 0 36 38')
+  const paths = ['m1 28 17-9 17 9-17 9z', 'm1 19 17-9 17 9-17 9z', 'M1 10 18 1l17 9-17 9z']
+  let last = -1
+  paths.forEach((d, i) => {
+    let c = (n >>> i * 5) % 8
+    if (c === last) c = (c + 3) % 8
+    last = c
+    const e = document.createElementNS(ns, 'path')
+    e.setAttribute('d', d); e.setAttribute('fill', COLORS[c]); svg.append(e)
+  })
+  box.append(svg)
+  return box
+}
+function ago(x) {
+  const day = new Date(x.seen * 1000).toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })
+  if (x.on) return day
+  const m = Math.max(0, Math.floor(Date.now() / 60000 - x.seen / 60))
+  return m < 2 ? 'just now' : m < 60 ? `${m} minutes ago` : m < 120 ? 'an hour ago' : m < 1440 ? `${Math.floor(m / 60)} hours ago` : m < 2880 ? 'yesterday' : m < 20160 ? `${Math.floor(m / 1440)} days ago` : day
+}
+const title = hash => known.contracts[hash]?.name || short(known.contracts[hash]?.address || hash)
+const says = x => x.claim[0] === 'I' ? (x.checked ? 'depends on values' : 'claims to depend on values') : (x.checked ? '' : 'claims ') + x.claim
+const question = cid => known.rules[cid]?.summary || known.rules[cid]?.label || short(cid)
+const label = cid => { const r = known.rules[cid]; return r ? (read.isName(r.by) ? r.by + '/' : '') + r.label : cid }
+const who = name => h('a', { class: 'who', href: '#' + name }, mark(name), h('span', {}, read.isName(name) ? name : short(name)))
+
+/** One proof. A page about a writer, a rule or a contract leaves out what its title says already. */
+const row = (x, without = '') => h('li', { class: 'entry' + (without ? ' two' : '') },
+  without === 'who' ? null : h('div', {}, who(x.by), h('small', {}, ago(x))),
+  without === 'rule' ? null : h('div', {}, h('a', { class: 'q', href: '#' + x.rule }, question(x.rule)), h('small', { class: 'id' }, label(x.rule))),
+  h('div', { class: 'what' }, h('a', { href: '#' + (without === 'contract' ? x.cid : x.contract) }, without === 'contract' ? 'The proof' : title(x.contract)),
+    h('small', {}, h('a', { href: '#' + x.cid }, says(x)), without === 'who' ? ' · ' + ago(x) : ''),
+    x.more ? h('small', {}, h('a', { href: '#' + x.by }, 'More by ' + x.by)) : null))
+const rows = (list, without) => list.length ? h('ol', { class: 'feed' }, list.map(x => row(x, without))) : h('p', { class: 'none' }, 'No proof yet')
+const rule = cid => h('li', { class: 'entry two' }, h('div', {}, h('a', { class: 'q', href: '#' + cid }, question(cid)), h('small', { class: 'id' }, label(cid))),
+  h('div', { class: 'what' }, known.rules[cid].proofs ? plural(known.rules[cid].proofs, 'proof') : h('a', { href: '#' + cid }, 'Prove it')))
+const more = (ask, f) => {
+  if (!f.next) return null
+  const button = h('button', { class: 'tag', onclick: async () => {
+    button.disabled = true
+    const g = await feed({ ...ask, skip: f.next }, true), list = button.previousElementSibling
+    list.append(...g.proofs.map(x => row(x, ask.by ? 'who' : ask.rule ? 'rule' : ask.contract ? 'contract' : '')))
+    f = g; button.disabled = false; button.hidden = !g.next
+  } }, 'Show more')
+  return button
+}
 const copy = (button, text) => navigator.clipboard.writeText(text).then(() => { const was = button.textContent; button.textContent = 'Copied'; setTimeout(() => { button.textContent = was }, 1400) }, () => {})
 const run = text => h('div', { class: 'box run' }, h('pre', {}, text), h('button', { onclick: e => copy(e.currentTarget, text) }, 'Copy'))
-const facts = rows => h('dl', {}, rows.filter(r => r[1]).flatMap(([k, v]) => [h('dt', {}, k), h('dd', { class: typeof v === 'string' && v.length > 30 ? 'id' : null }, v)]))
-const command = (cid, target = '0x…') => {
-  const found = ruleOf(cid), inputs = wallet(found?.r).map(n => ` \\\n  --input ${n}=0x…`).join('')
-  return `ethotype check ${found ? found.p.name + '/' + found.r.label : cid} \\\n  ${target}${inputs}`
-}
+const facts = list => h('dl', {}, list.filter(r => r && r[1]).flatMap(([k, v]) => [h('dt', {}, k), h('dd', { class: typeof v === 'string' && v.length > 30 ? 'id' : null }, v)]))
+const command = (cid, inputs, target = '0x…') => `ethotype check ${label(cid)} \\\n  ${target}${inputs.filter(i => i.startsWith('wallet:')).map(i => ` \\\n  --input ${i.slice(7)}=0x…`).join('')}`
 
 const pages = {
-  publisher(p) {
-    const at = read.isName(p.name) && read.place(p.name)
-    return [h('h1', {}, at ? p.name : 'A root of rules and proofs'),
-      facts([['Root', p.root], at && ['Record', at.kind + ' ' + at.key], ['Rules', String(p.rules.length)], ['Proofs', String(p.proofs.length)]].filter(Boolean)),
-      p.missing ? h('p', { class: 'none' }, 'One list of proofs could not be read.') : null,
-      h('h2', {}, 'Rules'), h('div', { class: 'pub' }, p.rules.map(r => line(p, r))),
-      h('h2', {}, 'On your machine'), run('ethotype list ' + p.name)]
+  all(f, ask) {
+    if (ask.q && !f.proofs.length && !f.open.length && !f.writers.length) throw Error(`Nothing has “${ask.q}” in it`)
+    return [
+      f.proofs.length ? [h('h2', {}, ask.q ? 'Proofs' : 'New proofs'), rows(f.proofs), more(ask, f)] : null,
+      f.open.length ? [h('h2', {}, 'Rules that wait for a proof'), h('ol', { class: 'feed' }, f.open.map(rule))] : null,
+      f.writers.length ? [h('h2', {}, 'Publishers'), h('ul', { class: 'writers' }, f.writers.map(w => h('li', {}, who(w.name), h('small', {}, counts(w)))))] : null
+    ].flat()
   },
-  rule(cid, found) {
-    const r = found?.r || { label: 'A rule', cid }, proofs = proofsOf(x => x.rule === cid)
-    return [h('h1', {}, r.summary || r.label), h('p', { class: 'id' }, found ? found.p.name + '/' + r.label : cid),
-      r.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
-      h('h2', {}, 'Proofs'), h('div', { class: 'chips', style: 'max-width:520px' }, proofs.length ? proofs.map(chip) : h('p', { class: 'none' }, 'No proof yet')),
-      h('h2', {}, 'Check a contract'), run(command(cid)),
+  name(name, p, f, wide) {
+    const at = read.isName(name), list = f.proofs.length ? f.proofs : (p?.proofs || []).map(x => ({ ...x, by: name, seen: Date.now() / 1000, checked: !!data.checked[x.cid] }))
+    for (const r of p?.rules || []) known.rules[r.cid] ??= { ...r, by: name, proofs: list.filter(x => x.rule === r.cid).length }
+    const rules = p ? p.rules.map(r => r.cid) : Object.keys(f.rules).filter(cid => f.rules[cid].by === name)
+    const button = p && at && wide && f.heard && !f.listed ? h('p', {}, h('button', { class: 'btn', onclick: async () => {
+      button.replaceChildren('Reading…')
+      try { await add(name); await show() } catch (e) { button.replaceChildren(e.message + '.') }
+    } }, 'List this name')) : null
+    return [h('h1', { class: 'name' }, mark(name), at ? name : 'A root of rules and proofs'), button,
+      h('p', { class: 'text none' }, counts({ proofs: Math.max(list.length, f.writers[0]?.proofs || 0), rules: rules.length })),
+      list.length ? [h('h2', {}, 'Proofs'), rows(list, 'who'), more({ by: name }, f)] : null,
+      rules.length ? [h('h2', {}, 'Rules'), h('ol', { class: 'feed' }, rules.map(rule)), run('ethotype list ' + name)] : null,
+      p ? facts([['Root', p.root]]) : null].flat()
+  },
+  rule(cid, f, inputs) {
+    const r = known.rules[cid]
+    return [h('h1', {}, question(cid)), h('p', { class: 'by' }, r ? [who(r.by), h('span', { class: 'id' }, label(cid))] : h('span', { class: 'id' }, cid)),
+      h('h2', {}, 'Proven for'), rows(f.proofs, 'rule'), more({ rule: cid }, f),
+      h('h2', {}, 'Prove it for your contract'), run('ethotype init ' + label(cid)),
+      h('h2', {}, 'Check a contract'), run(command(cid, inputs)),
+      r?.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
       data.lean[cid] ? [h('h2', {}, 'The rule in Lean'), h('div', { class: 'box' }, h('pre', {}, data.lean[cid]))] : null,
       facts([['ID', cid]])].flat()
   },
-  proof(x) {
-    const found = ruleOf(x.rule), at = data.contracts[x.contract]?.address, needs = x.claim[0] === 'I', v = verdict(x)
-    v.className = v.className.replace('v ', 'verdict v ')
-    return [h('p', {}, v), h('h1', {}, h('a', { href: '#' + x.contract, style: 'color:inherit' }, contract(x.contract))),
-      h('p', { class: 'text' }, h('a', { href: '#' + x.rule }, found?.r.summary || short(x.rule))),
-      needs ? h('p', { class: 'text' }, `You name the ${wallet(found?.r).join(' and the ') || 'values'}, and the check decides with this one proof.`) : null,
-      facts([['Proof', x.cid], ['Contract', bytes(x.size) + ', SHA-256 ' + x.contract], ['Address', at],
-        ['Size', bytes(x.packed)], ['Checked', data.checked[x.cid] && 'with ethotype on ' + data.day]]),
-      h('h2', {}, 'Check it yourself'), run(command(x.rule, at || (needs ? '0x…' : 'runtime.hex')))]
+  proof(x, inputs) {
+    const at = known.contracts[x.contract]?.address, live = x.claim[0] === 'I', needs = inputs.filter(i => i.startsWith('wallet:')).map(i => i.slice(7))
+    return [h('h1', {}, h('a', { href: '#' + x.contract, style: 'color:inherit' }, title(x.contract))),
+      h('p', { class: 'text' }, h('a', { href: '#' + x.rule }, question(x.rule))),
+      x.by ? h('p', { class: 'by' }, who(x.by), h('small', {}, ago(x))) : null,
+      live ? h('p', { class: 'text' }, `You name the ${needs.join(' and the ') || 'values'}, and the check decides with this one proof.`) : null,
+      h('h2', {}, 'Check it'), run(command(x.rule, inputs, at || (live ? '0x…' : 'runtime.hex'))),
+      facts([['Result', says(x)], ['Checked', x.checks?.length ? 'by ' + x.checks.join(', ') : data.checked[x.cid] && 'with ethotype on ' + data.day],
+        ['Proof', x.cid], ['Contract', bytes(x.size) + ', SHA-256 ' + x.contract], ['Address', at]])]
   },
-  contract(hash, address) {
-    const proofs = proofsOf(x => x.contract === hash)
-    const at = address || data.contracts[hash]?.address
-    return [h('h1', {}, data.contracts[hash]?.name || 'Contract ' + short(address || hash)),
-      facts([['Address', at], ['Code', 'SHA-256 ' + hash]]),
-      h('h2', {}, 'Proven rules'),
-      proofs.length ? h('div', { class: 'pub' }, proofs.map(x => { const f = ruleOf(x.rule); return h('div', { class: 'rule' }, h('a', { href: '#' + x.rule }, f?.r.summary || short(x.rule)), h('div', { class: 'chips' }, h('a', { class: 'chip', href: '#' + x.cid }, h('span', {}, 'Open the proof'), verdict(x)))) })) : h('p', { class: 'none' }, 'No proof yet'),
-      h('h2', {}, 'Prove another rule'), run('ethotype init johba37.eth/sole-exit-permission-48h')]
-  },
-  all() {
-    return known().map(section)
+  contract(hash, address, f) {
+    const at = address || known.contracts[hash]?.address
+    return [h('h1', {}, known.contracts[hash]?.name || 'Contract ' + short(address || hash)), facts([['Address', at], ['Code', 'SHA-256 ' + hash]]),
+      h('h2', {}, 'Proofs'), rows(f.proofs, 'contract'), more({ contract: hash }, f),
+      h('h2', {}, 'Prove a rule for it'), run('ethotype init ' + (Object.entries(known.rules).filter(([, r]) => read.isName(r.by)).map(([cid]) => label(cid))[0] || 'DOMAIN/RULE'))]
   }
 }
 
 // Decide what somebody looks for, and answer with a page
-async function answer(q) {
-  if (!q) return pages.all()
-  if (read.isName(q)) { const p = await load(q); if (!data.names[q]) { remember(q); tries() } return pages.publisher(p) }
+async function answer(q, wide) {
+  const inputs = cid => read.inputs(cid).catch(() => [])
+  if (read.isName(q)) {
+    const [p, f] = await Promise.allSettled([wide || data.names[q] ? load(q) : Promise.reject(), feed({ by: q }, wide)])
+    if (p.status === 'rejected' && !f.value?.proofs.length && !f.value?.writers.length) throw p.reason
+    return pages.name(q, p.value, f.value, wide)
+  }
   if (/^0x[0-9a-f]{40}$/.test(q)) {
     const kept = Object.entries(data.contracts).find(([, c]) => c.address?.toLowerCase() === q)
+    if (!wide) return kept && pages.contract(kept[0], kept[1].address, await feed({ contract: kept[0] }))
     let code
-    try { code = await read.code(q) } catch (e) { if (kept) return pages.contract(kept[0], kept[1].address); throw e }
+    try { code = await read.code(q) } catch (e) { if (kept) return pages.contract(kept[0], kept[1].address, await feed({ contract: kept[0] }, wide)); throw e }
     if (!code.length) throw Error('There is no contract at this address on Ethereum')
-    return pages.contract(read.hex(await read.sha256(code)), kept?.[1].address || q)
+    const hash = read.hex(await read.sha256(code))
+    return pages.contract(hash, kept?.[1].address || q, await feed({ contract: hash }, wide))
   }
-  if (/^[0-9a-f]{64}$/.test(q)) return pages.contract(q)
-  if (/^(0x)?([0-9a-f]{2})+$/.test(q)) return pages.contract(read.hex(await read.sha256(read.unhex(q))))
-  if (!read.isCid(q)) throw Error('Enter a name such as johba37.eth, a contract address, or an ID that starts with baf')
-  const found = ruleOf(q)
-  if (found) return pages.rule(q, found)
-  const x = proofsOf(x => x.cid === q)[0]
-  if (x) return pages.proof(x)
-  if (q.startsWith('bafy')) { const b = read.cbor(await read.block(q)); if (!b.predicate) throw Error('This ID is no rule, proof or root'); return pages.rule(q) }
-  return (await read.block(q))[0] === 123 ? pages.publisher(await load(q)) : pages.proof(await read.proof(q))
+  if (/^[0-9a-f]{64}$/.test(q)) return pages.contract(q, '', await feed({ contract: q }, wide))
+  if (/^(0x)?([0-9a-f]{2}){20,}$/.test(q)) { const hash = read.hex(await read.sha256(read.unhex(q))); return pages.contract(hash, '', await feed({ contract: hash }, wide)) }
+  if (!read.isCid(q)) return pages.all(await feed({ q }, wide), { q })
+  const about = await feed({ rule: q }, wide)
+  if (about.rules[q]) return pages.rule(q, about, await inputs(q))
+  const x = (await feed({ q }, wide)).proofs.find(x => x.cid === q)
+  if (x) return pages.proof(x, await inputs(x.rule))
+  if (!wide) return null
+  if (q.startsWith('bafy')) { const b = read.cbor(await read.block(q)); if (!b.predicate) throw Error('This ID is no rule, proof or root'); return pages.rule(q, about, await inputs(q)) }
+  if ((await read.block(q))[0] === 123) return pages.name(q, await load(q), about, wide)
+  const proof = await read.proof(q)
+  return pages.proof(proof, await inputs(proof.rule))
 }
-
-const tries = () => $('tries').replaceChildren(...[...new Set([...Object.keys(data.names), ...data.start, ...added()])].map(n => h('a', { class: 'tag', href: '#' + n }, n)),
-  ...Object.values(data.contracts).filter(c => c.address).map(c => h('a', { class: 'tag', href: '#' + c.address.toLowerCase() }, c.name)))
 
 // The walk from a name to a proof, with the real blocks
 const marked = (text, link) => { const i = link ? text.indexOf(link) : -1; return i < 0 ? [text] : [text.slice(0, i), h('mark', {}, link), text.slice(i + link.length)] }
 function chain(name) {
   const p = publishers.get(name)
-  $('which').replaceChildren(...known().filter(p => read.isName(p.name)).map(o => h('button', { class: 'tag', 'aria-pressed': String(o === p), onclick: () => chain(o.name) }, o.name)))
+  $('which').replaceChildren(...Object.keys(data.names).filter(n => publishers.has(n)).map(n => h('button', { class: 'tag', 'aria-pressed': String(n === name), onclick: () => chain(n) }, n)))
   if (!p?.proofs.length) return
   const x = p.proofs.find(x => x.claim === 'PASS') || p.proofs[0], r = p.rules.find(r => r.cid === x.rule) || p.rules[0], at = read.place(name), index = p.top.proofs[0]
   const step = (title, about, text, link) => h('li', {}, h('div', {}, h('h3', {}, title), h('p', {}, about)), h('pre', {}, marked(text, link)))
@@ -145,39 +244,57 @@ function chain(name) {
 
 let turn = 0
 async function show() {
-  const q = decodeURIComponent(location.hash.slice(1)).trim(), page = !q || q === 'home' ? 'home' : q === 'formats' ? 'formats' : 'explore', mine = ++turn
-  for (const id of ['home', 'explore', 'formats']) $('page-' + id).hidden = id !== page
-  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + page)
+  const q = decodeURIComponent(location.hash.slice(1)).trim(), at = !q || q === 'home' ? 'home' : q === 'formats' ? 'formats' : 'explore', mine = ++turn
+  for (const id of ['home', 'explore', 'formats']) $('page-' + id).hidden = id !== at
+  for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + at)
   scrollTo(0, 0)
   await ready
-  if (mine !== turn || page !== 'explore') return
-  const ask = q === 'explore' ? '' : /^0x/i.test(q) ? q.toLowerCase() : q
+  if (mine !== turn || at === 'formats') return
+  if (at === 'home') {
+    for (const wide of [false, true]) { const f = await feed({}, wide); if (mine === turn) $('latest').replaceChildren(rows(f.proofs.slice(0, 6))) }
+    return
+  }
+  const ask = q === 'explore' ? '' : /^(0x|baf)/i.test(q) || read.isName(q.toLowerCase()) ? q.toLowerCase() : q
   if (document.activeElement !== $('q')) $('q').value = ask
   $('title').hidden = !!ask
-  const wait = setTimeout(() => $('out').replaceChildren(h('p', { class: 'none' }, 'Reading…')), 150)
-  let result
-  try { result = await answer(ask) } catch (e) { result = [h('h1', {}, 'Nothing found'), h('p', { class: 'text' }, e.message + '.')] }
-  clearTimeout(wait)
-  if (mine === turn) $('out').replaceChildren(...result.filter(Boolean))
+  $('mine').hidden = !!ask
+  $('out').replaceChildren(h('p', { class: 'none' }, 'Reading…'))
+  // First what this page has, then what the indexes and the network add
+  let shown = false
+  for (const wide of [false, true]) {
+    let result
+    try { result = await answer(ask, wide) } catch (e) { result = !wide || shown ? null : [h('h1', {}, 'Nothing found'), h('p', { class: 'text' }, (e?.message || 'Try another word') + '.')] }
+    if (mine !== turn) return
+    if (result) { shown = true; $('out').replaceChildren(...result.flat().filter(Boolean)) }
+  }
 }
 
 const ready = (async () => {
   try { data = { ...data, ...await (await fetch('data.json')).json() } } catch {}
   read.keep(data.blocks)
-  tries()
-  await Promise.allSettled([...Object.keys(data.names), ...data.start].map(load))
-  // Contracts that are in use come first
-  const weight = r => proofsOf(x => x.rule === r.cid).reduce((n, x) => n + (data.contracts[x.contract]?.address && x.claim === 'PASS' ? 3 : 1), 0)
-  const best = known().flatMap(p => p.rules.filter(r => p.proofs.some(x => x.rule === r.cid)).map(r => [p, r])).sort((a, b) => weight(b[1]) - weight(a[1])).slice(0, 4)
-  $('latest').replaceChildren(h('div', { class: 'pub', style: 'margin-bottom:24px' }, best.map(([p, r]) => line(p, r))))
-  chain(known().find(p => p.proofs.length)?.name)
+  read.GATEWAYS.unshift(...data.indexers)
+  Object.assign(known.contracts, data.contracts)
+  $('tries').replaceChildren(...[...Object.keys(data.names), ...Object.values(data.contracts).filter(c => c.address).map(c => c.name)].map(n => h('a', { class: 'tag', href: '#' + n }, n)))
+  await Promise.allSettled(Object.keys(data.names).map(load))
+  chain(Object.keys(data.names).find(n => publishers.get(n)?.proofs.length))
 })()
 
 $('find').addEventListener('submit', e => {
   e.preventDefault()
-  const q = $('q').value.trim().toLowerCase()
+  const q = $('q').value.trim()
   $('q').blur()
-  if (location.hash.slice(1) === q) show(); else location.hash = q || 'explore'
+  if (decodeURIComponent(location.hash.slice(1)) === q) show(); else location.hash = q || 'explore'
+})
+$('mine').addEventListener('submit', async e => {
+  e.preventDefault()
+  const name = $('name').value.trim().toLowerCase(), address = $('address').value.trim(), said = $('said')
+  if (!read.isName(name)) { said.textContent = 'Enter a name such as you.eth or example.org.'; return }
+  if (address && !/^0x[0-9a-fA-F]{40}$/.test(address)) { said.textContent = 'The address of a contract starts with 0x and has 40 more digits.'; return }
+  said.textContent = 'Reading…'
+  try {
+    const { rules, proofs } = await add(name, address ? [address] : [])
+    said.replaceChildren(h('a', { href: '#' + name }, name), ` is listed with ${plural(rules, 'rule')} and ${plural(proofs, 'proof')}.`)
+  } catch (e) { said.textContent = e.message + '.' }
 })
 document.addEventListener('click', e => { const b = e.target.closest('[data-copy]'); if (b) copy(b.firstElementChild, b.dataset.copy) })
 addEventListener('hashchange', show)

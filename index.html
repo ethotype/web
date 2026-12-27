@@ -42,9 +42,9 @@
   </section>
 
   <section class="band">
-    <h2>What is proven so far</h2>
+    <h2>New proofs</h2>
     <div id="latest"></div>
-    <p><a class="more" href="#explore">Look up a name, a contract or a rule</a></p>
+    <p class="after"><a class="btn" href="#explore">See all proofs, rules and publishers</a></p>
   </section>
 
   <section class="band night">
@@ -83,12 +83,22 @@ Value:  ipfs://bafkrei…</pre></div>
 
 <main id="page-explore" hidden>
   <section class="band look">
-    <h1 id="title">Explore</h1>
-    <form id="find"><label for="q">ENS name, domain, contract address or ID</label>
-      <span><input id="q" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="johba37.eth"><button class="btn">Look up</button></span></form>
+    <h1 id="title">Who proved what</h1>
+    <form id="find"><label for="q">A contract, a rule or a publisher</label>
+      <span><input id="q" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="DAI, transfer, you.eth, 0x…"><button class="btn">Search</button></span></form>
     <p id="tries"></p>
   </section>
   <section class="band" id="out" aria-live="polite"></section>
+  <form class="band night" id="mine" hidden>
+    <h2>Get your proofs listed</h2>
+    <p class="lead">Publish under your ENS name, and they show up here within minutes. For a domain, or if you do not want to wait, add the name yourself.</p>
+    <div class="fields">
+      <label>Your name<input id="name" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="you.eth"></label>
+      <label>Address of the contract, if it has one<input id="address" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="0x…"></label>
+      <button class="btn">Add</button>
+    </div>
+    <p id="said" aria-live="polite"></p>
+  </form>
 </main>
 
 <main id="page-formats" hidden>
@@ -100,7 +110,7 @@ Value:  ipfs://bafkrei…</pre></div>
   <section class="band"><ol id="chain"></ol></section>
   <section class="band night">
     <h2>Build your own explorer</h2>
-    <p>This one has no server. It reads everything in your browser, in <a href="read.js">one file without dependencies</a>.</p>
+    <p>This one asks public <a href="https://github.com/ethotype/indexer">indexes</a> what is new, and anyone can run one. Your browser reads the rest, with <a href="read.js">one file without dependencies</a>.</p>
     <div class="trio">
       <div><h3>Your ENS name</h3><pre>Key:    eth.ethotype
 Value:  ipfs://ROOT</pre></div>
