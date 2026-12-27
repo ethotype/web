@@ -2,21 +2,23 @@
 
 const PAGE = 40, EACH = 3
 const cut = text => text.length > 240 ? text.slice(0, 239) + '…' : text
-export const owner = name => name.split('.').slice(-2).join('.')
+/** Everything without a name is one owner. */
+export const owner = name => name.includes('.') ? name.split('.').slice(-2).join('.') : ''
 
 /**
- * publishers: name -> { rules, proofs, indexer }, seen: what is known about each proof, rule and contract.
+ * publishers: name -> { rules, replaced, proofs, indexer, unnamed }, seen: what is known about each proof, rule and contract.
+ * home: what the protocol itself has replaced.
  * There is one row for each rule and contract. A copy or a second version does not get to the top again.
  */
-export function table({ publishers, seen, accepted, refused }) {
+export function table({ publishers, seen, accepted, refused, home = [] }) {
   const holds = new Map([...publishers].map(([name, p]) => [name, new Set(p.proofs.map(x => x.cid))]))
   const rows = new Map(), rules = new Map(), writers = new Map()
   for (const [name, p] of publishers) {
     if (p.indexer) continue
-    writers.set(name, { name, rules: 0, proofs: 0, seen: 0 })
+    if (!p.unnamed) writers.set(name, { name, rules: 0, proofs: 0, seen: 0 })
     for (const r of p.rules) {
       const by = seen.rules[r.cid]?.by
-      if (!rules.has(r.cid) || by === name) rules.set(r.cid, { label: r.label, summary: cut(r.summary), by: name, seen: seen.rules[r.cid]?.seen || 0, proofs: 0 })
+      if (!rules.has(r.cid) || by === name) rules.set(r.cid, { label: r.label, summary: cut(r.summary), by: name, seen: seen.rules[r.cid]?.seen || 0, proofs: 0, model: r.model })
     }
     for (const x of p.proofs) {
       const known = seen.proofs[x.cid]
@@ -26,6 +28,19 @@ export function table({ publishers, seen, accepted, refused }) {
       const key = x.rule + x.contract, old = rows.get(key)
       if (!old || (row.checked - old.checked || old.seen - row.seen) > 0) rows.set(key, row)
     }
+  }
+  // Only the author of a rule can replace it. The old one keeps its label, but its name has gone on to the new one.
+  for (const [name, p] of publishers) {
+    if (p.indexer || p.unnamed) continue
+    for (const { old, by, kind, reason } of p.replaced || []) {
+      const known = seen.rules[old], next = p.rules.find(r => r.cid === by), about = known?.label ? known : next
+      if (known ? known.by === name : next) rules.set(old, { label: about?.label || '', summary: cut(about?.summary || ''), by: name, seen: known?.seen || 0, proofs: 0, model: known?.model, replaced: { by, kind, reason } })
+    }
+  }
+  for (const r of rules.values()) {
+    const bad = r.model && [...publishers.get(r.by)?.replaced || [], ...home].find(x => x.old === r.model && x.kind === 'wrong')
+    if (bad && r.replaced?.kind !== 'wrong') r.replaced = { by: '', kind: 'wrong', reason: bad.reason }
+    delete r.model
   }
   const proofs = [...rows.values()].sort((a, b) => b.seen - a.seen || (a.cid < b.cid ? -1 : 1))
   for (const x of proofs) {
@@ -41,9 +56,12 @@ export function table({ publishers, seen, accepted, refused }) {
 export function page({ proofs, rules, writers }, contracts, ask) {
   const words = (ask.q || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
   const has = (...texts) => { const all = texts.join(' ').toLowerCase(); return words.every(w => all.includes(w)) }
+  const old = cid => rules.get(cid)?.replaced
   const about = cid => { const r = rules.get(cid); return r ? [r.label, r.summary, r.by] : [] }
   let found = proofs.filter(x => (!ask.rule || x.rule === ask.rule) && (!ask.contract || x.contract === ask.contract) && (!ask.by || x.by === ask.by)
     && (!words.length || has(x.by, x.contract, x.cid, contracts[x.contract]?.name || '', contracts[x.contract]?.address || '', ...about(x.rule))))
+  // A rule that is wrong has its own page, and nothing about it is news
+  if (!ask.rule && !ask.contract && !ask.by && !words.length) found = found.filter(x => old(x.rule)?.kind !== 'wrong')
   // One owner cannot fill a page. The last row that is shown says that there are more.
   if (!ask.by) {
     const count = new Map()
@@ -53,7 +71,7 @@ export function page({ proofs, rules, writers }, contracts, ask) {
   }
   const skip = Math.max(0, Math.floor(+ask.skip) || 0), part = found.slice(skip, skip + PAGE)
   const front = !ask.rule && !ask.contract
-  const open = front ? [...rules].filter(([, r]) => !r.proofs && (!ask.by || r.by === ask.by) && has(r.label, r.summary, r.by)).sort((a, b) => b[1].seen - a[1].seen).slice(0, PAGE) : []
+  const open = front ? [...rules].filter(([, r]) => !r.proofs && !r.replaced && (!ask.by || r.by === ask.by) && has(r.label, r.summary, r.by)).sort((a, b) => b[1].seen - a[1].seen).slice(0, PAGE) : []
   const named = new Set([...part.map(x => x.rule), ...open.map(([cid]) => cid), ...ask.rule ? [ask.rule] : []])
   return {
     total: found.length, next: skip + PAGE < found.length ? skip + PAGE : null, proofs: part, open: open.map(([cid]) => cid),

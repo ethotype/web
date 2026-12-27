@@ -92,3 +92,4 @@ dl{display:grid;grid-template-columns:minmax(7em,auto) minmax(0,1fr);gap:9px 26p
 mark{background:var(--lime);color:#10153a;border-radius:3px;padding:1px 2px}
 @media(max-width:800px){#chain li{grid-template-columns:minmax(0,1fr)}}
 footer.band{display:flex;flex-wrap:wrap;gap:10px 26px;border-top:1px solid var(--line);padding-block:26px;font-size:15px;color:var(--soft)}footer span{margin-right:auto}footer a{color:inherit}
+.gone{border-left:4px solid var(--dep);padding:4px 0 4px 18px;margin:22px 0;max-width:62ch}.gone p{margin:8px 0}

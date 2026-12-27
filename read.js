@@ -1,12 +1,15 @@
 // Reads what a name publishes: record -> root -> catalog and index -> proof. No server and no library.
 // A block counts only if it has the hash that its CID names, so it does not matter who sends it.
+import { LIMIT, Link, isCid, base32, unbase32, decode, open, openPage, listed } from './document.js'
+export { LIMIT, isCid, base32, unbase32 }
 
 export const KEY = 'eth.ethotype'
+/** What this name says about models and programs counts for everybody. */
+export const HOME = 'ethotype.eth'
 const UNIVERSAL = '0xeEeEEEeE14D718C2B47D9923Deab1335E144EeEe'
 export const RPCS = ['https://ethereum-rpc.publicnode.com', 'https://mainnet.gateway.tenderly.co', 'https://eth.drpc.org']
 export const GATEWAYS = ['https://ipfs.filebase.io', 'https://gateway.pinata.cloud', 'https://ipfs.winterlock.app']
 const DNS = ['https://cloudflare-dns.com/dns-query', 'https://dns.google/resolve']
-const LIMIT = 1 << 20
 
 export const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('')
 export const unhex = s => Uint8Array.from(s.replace(/^0x/, '').match(/../g) || [], x => parseInt(x, 16))
@@ -20,47 +23,10 @@ export const join = (...parts) => {
   return out
 }
 
-// CIDs: version 1, base32, SHA-256
-const A32 = 'abcdefghijklmnopqrstuvwxyz234567'
-export const isCid = s => /^baf(krei|yrei)[a-z2-7]{52}$/.test(s)
-export function base32(data) {
-  let out = '', bits = 0, value = 0
-  for (const x of data) {
-    value = value << 8 | x; bits += 8
-    while (bits >= 5) { bits -= 5; out += A32[value >> bits & 31]; value &= (1 << bits) - 1 }
-  }
-  return 'b' + (bits ? out + A32[value << 5 - bits & 31] : out)
-}
-export function unbase32(text) {
-  const out = []
-  let bits = 0, value = 0
-  for (const c of text) {
-    value = value << 5 | A32.indexOf(c); bits += 5
-    if (bits >= 8) { bits -= 8; out.push(value >> bits); value &= (1 << bits) - 1 }
-  }
-  return Uint8Array.from(out)
-}
-
-// The few parts of DAG-CBOR that rules and indexes use
-export function cbor(data) {
-  let at = 0
-  const take = n => { if (at + n > data.length) throw Error('The block ends too early'); return data.subarray(at, at += n) }
-  const read = () => {
-    const [first] = take(1), type = first >> 5, low = first & 31
-    if (low > 26) throw Error('Unexpected CBOR')
-    const n = low < 24 ? low : take(1 << low - 24).reduce((a, b) => a * 256 + b, 0)
-    if (type === 0) return n
-    if (type === 2) return take(n)
-    if (type === 3) return utf8(take(n))
-    if (type === 4) return Array.from({ length: n }, read)
-    if (type === 5) return Object.fromEntries(Array.from({ length: n }, () => [read(), read()]))
-    if (type === 6 && n === 42) return base32(read().subarray(1))
-    throw Error('Unexpected CBOR')
-  }
-  const value = read()
-  if (at !== data.length) throw Error('Something follows the CBOR')
-  return value
-}
+/** DAG-CBOR, with each link as text. */
+export const cbor = data => plain(decode(data))
+const plain = v => v instanceof Link ? v.cid : Array.isArray(v) ? v.map(plain)
+  : v && typeof v === 'object' && !(v instanceof Uint8Array) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, plain(x)])) : v
 
 const soon = ms => AbortSignal.timeout(ms)
 const first = async (tries, what) => {
@@ -75,14 +41,25 @@ async function sound(cid, data) {
   if (hex(await sha256(data)) !== hex(unbase32(cid.slice(1)).subarray(4))) throw Error('Another block came')
   return data
 }
+/** The bytes of an answer, but never more than a block can have. */
+export async function body(answer) {
+  const parts = [], reader = answer.body.getReader()
+  for (let size = 0; ;) {
+    const { value, done } = await reader.read()
+    if (done) return join(...parts)
+    size += value.length
+    if (size > LIMIT) { reader.cancel().catch(() => {}); throw Error('The answer is too large') }
+    parts.push(value)
+  }
+}
 export async function block(cid) {
   if (!isCid(cid)) throw Error('This is not a CID that Ethotype uses')
   const here = kept.get(cid) || files.get(cid)
   if (here) return sound(cid, here)
   const data = await first(GATEWAYS.map(async g => {
     const answer = await fetch(`${g}/ipfs/${cid}?format=raw`, { signal: soon(12000), credentials: 'omit', referrerPolicy: 'no-referrer' })
-    if (!answer.ok || +answer.headers.get('content-length') > LIMIT) throw Error()
-    return sound(cid, new Uint8Array(await answer.arrayBuffer()))
+    if (!answer.ok) throw Error()
+    return sound(cid, await body(answer))
   }), 'No IPFS gateway sent this block')
   files.put(cid, data) || kept.set(cid, data)
   return data
@@ -181,14 +158,50 @@ async function indexCid(entry) {
   return first(GATEWAYS.map(async g => {
     const answer = await fetch(`${g}/ipns/${entry}?format=raw`, { signal: soon(12000), credentials: 'omit' })
     if (!answer.ok) throw Error()
-    const data = new Uint8Array(await answer.arrayBuffer()), cid = base32(join([1, 0x71, 0x12, 32], await sha256(data)))
+    const data = await body(answer), cid = base32(join([1, 0x71, 0x12, 32], await sha256(data)))
     files.put(cid, data) || kept.set(cid, data)
     return cid
   }), 'The list of proofs could not be found')
 }
 
-export async function publisher(name, root) {
+// The blocks that a document brings along. Each one counts if something links its hash.
+async function unpack(doc) {
+  const inside = new Map(), todo = [doc], seen = new Set()
+  for (const b of doc.blocks || []) inside.set(hex(await sha256(b)), b)
+  while (todo.length) {
+    const v = todo.pop()
+    if (v instanceof Link) {
+      const data = inside.get(hex(unbase32(v.cid.slice(1)).subarray(4)))
+      if (!data || seen.has(v.cid)) continue
+      seen.add(v.cid)
+      files.put(v.cid, data) || kept.set(v.cid, data.slice())
+      if (v.cid.startsWith('bafy')) try { todo.push(decode(data)) } catch {}
+    } else if (v && typeof v === 'object' && !(v instanceof Uint8Array)) todo.push(...Object.values(v).filter(x => typeof x === 'object'))
+  }
+}
+
+/** A document, with its pages until there are enough proofs. */
+export async function whole(name, root, data, most = Infinity) {
+  const doc = open(data)
+  await unpack(doc)
+  // The model of a rule is a copy, and a false copy ends its row
+  const rules = (doc.rules || []).filter(r => {
+    const here = kept.get(r.rule.cid) || files.get(r.rule.cid)
+    try { return !here || cbor(here).model === r.model.cid } catch { return false }
+  }).map(r => ({ cid: r.rule.cid, label: r.name, model: r.model.cid, summary: r.summary || '', fail: r.fail || '', details: r.details || '' }))
+  const replaced = (doc.replaced || []).map(r => ({ old: r.old, by: r.by?.cid || '', kind: r.kind === 'outdated' ? 'outdated' : 'wrong', reason: r.reason }))
+  let proofs = listed(doc), missing = 0
+  for (const { cid } of doc.older || []) {
+    if (proofs.length >= most) break
+    try { proofs = proofs.concat(listed(openPage(await block(cid)))) } catch { missing++ }
+  }
+  return { name, root, top: { format: doc.format, checks: doc.checks instanceof Link ? doc.checks.cid : undefined }, rules, replaced, proofs, missing }
+}
+
+/** What a name publishes. The ID says which format it is: a root of 0.3 is a raw block. */
+export async function publisher(name, root, most) {
   root ||= isCid(name) ? name : await rootOf(name)
+  if (root.startsWith('bafy')) return whole(name, root, await block(root), most)
   const top = await json(root)
   if (top.format !== 'pcc-root-v1') throw Error('This block is not the root of a publisher')
   const catalog = top.rules ? await json(top.rules) : { properties: {} }
@@ -199,7 +212,7 @@ export async function publisher(name, root) {
   const proofs = lists.flatMap(l => l.status === 'fulfilled' && l.value.format === 'pcc-index-v1' ? Object.entries(l.value.proofs) : [])
     .flatMap(([rule, found]) => Object.entries(found).map(([contract, cid]) => ({ rule, contract, cid })))
     .filter(x => isCid(x.rule) && isCid(x.cid) && /^[0-9a-f]{64}$/.test(x.contract))
-  return { name, root, top, rules, proofs, missing: lists.filter(l => l.status === 'rejected').length }
+  return { name, root, top, rules, replaced: [], proofs, missing: lists.filter(l => l.status === 'rejected').length }
 }
 
 // Only the first line is unpacked. It says what the proof is about.
@@ -218,6 +231,9 @@ export async function proof(cid) {
   if (format !== 'pcc-proof-v1' || !['PASS', 'FAIL', 'IFF', 'IF'].includes(claim)) throw Error('This block is not a proof')
   return { cid, line, claim, rule, size: +size, contract, library: library === '-' ? '' : library, premises, packed: data.length }
 }
+
+/** The list has to say the same as the proof. A list of 0.3 has no claim and no library. */
+export const agrees = (proof, x) => proof.rule === x.rule && proof.contract === x.contract && (x.claim === undefined || x.claim === proof.claim && x.library === proof.library)
 
 // What a rule asks for beside the code of the contract, such as "wallet:signer"
 export async function inputs(cid) {

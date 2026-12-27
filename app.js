@@ -22,12 +22,12 @@ async function load(name, live) {
   const old = publishers.get(name)
   if (old && (old.live || !live)) return old
   let p
-  try { p = await read.publisher(name, live ? undefined : data.names[name]) } catch (e) { if (old) return old; throw e }
+  try { p = await read.publisher(name, live ? undefined : data.names[name], 60) } catch (e) { if (old) return old; throw e }
   p.live = live
   // The first line of a proof has to say the same as the list that names it
   p.proofs = (await Promise.all(p.proofs.slice(0, 60).map(async x => {
     const proof = await read.proof(x.cid).catch(() => ({}))
-    return proof.rule === x.rule && proof.contract === x.contract && { ...x, ...proof }
+    return proof.cid && read.agrees(proof, x) && { ...x, ...proof }
   }))).filter(Boolean)
   publishers.set(name, p)
   return p
@@ -40,10 +40,10 @@ function local(ask) {
   if (!own) {
     const mine = new Map([...publishers].filter(([name]) => data.names[name])), seen = { proofs: {}, rules: {} }, day = Date.parse(data.day) / 1000 || 0
     for (const [by, p] of mine) {
-      for (const r of p.rules) seen.rules[r.cid] ??= { by, seen: day }
+      for (const r of p.rules) seen.rules[r.cid] ??= { by, seen: day, label: r.label, summary: r.summary, model: r.model }
       for (const x of p.proofs) seen.proofs[x.cid] ??= { by, seen: day, claim: x.claim, size: x.size }
     }
-    own = table({ publishers: mine, seen, accepted: new Set(Object.keys(data.checked)), refused: new Set() })
+    own = table({ publishers: mine, seen, accepted: new Set(Object.keys(data.checked)), refused: new Set(), home: mine.get(read.HOME)?.replaced })
   }
   const found = page(own, data.contracts, ask)
   found.proofs.forEach(x => { x.on = data.day })
@@ -67,13 +67,14 @@ async function feed(ask, wide) {
       const key = x.rule + x.contract, old = rows.get(key)
       rows.set(key, old ? { ...x.seen < old.seen ? x : old, checked: x.checked || old.checked, checks: [...old.checks || [], ...x.checks || []], on: old.on || x.on } : x)
     }
-    for (const [cid, r] of Object.entries(f.rules)) rules[cid] = { ...r, proofs: Math.max(r.proofs, rules[cid]?.proofs || 0) }
+    // Only the author of a rule can replace it, so this never comes from somebody else
+    for (const [cid, r] of Object.entries(f.rules)) rules[cid] = { ...r, replaced: r.replaced || (rules[cid]?.by === r.by ? rules[cid].replaced : undefined), proofs: Math.max(r.proofs, rules[cid]?.proofs || 0) }
     for (const w of f.writers) { const old = writers.get(w.name); writers.set(w.name, old ? { ...w, rules: Math.max(w.rules, old.rules), proofs: Math.max(w.proofs, old.proofs) } : w) }
   }
   Object.assign(known.contracts, contracts); Object.assign(known.rules, rules)
   return {
     proofs: [...rows.values()].sort((a, b) => b.seen - a.seen), rules, contracts, writers: [...writers.values()].sort((a, b) => b.seen - a.seen),
-    open: [...new Set(all.flatMap(f => f.open))].filter(cid => rules[cid] && !rules[cid].proofs),
+    open: [...new Set(all.flatMap(f => f.open))].filter(cid => rules[cid] && !rules[cid].proofs && !rules[cid].replaced),
     next: Math.max(...all.map(f => f.next || 0)), heard: all.length - 1, listed: all.slice(1).some(f => f.writers.some(w => w.name === ask.by))
   }
 }
@@ -118,18 +119,20 @@ function ago(x) {
 const title = hash => known.contracts[hash]?.name || short(known.contracts[hash]?.address || hash)
 const says = x => x.claim[0] === 'I' ? (x.checked ? 'depends on values' : 'claims to depend on values') : (x.checked ? '' : 'claims ') + x.claim
 const question = cid => known.rules[cid]?.summary || known.rules[cid]?.label || short(cid)
-const label = cid => { const r = known.rules[cid]; return r ? (read.isName(r.by) ? r.by + '/' : '') + r.label : cid }
-const who = name => h('a', { class: 'who', href: '#' + name }, mark(name), h('span', {}, read.isName(name) ? name : short(name)))
+// The name of an old rule leads to the new one, so only its ID still means the old one
+const label = cid => { const r = known.rules[cid]; return r?.label && !r.replaced ? (read.isName(r.by) ? r.by + '/' : '') + r.label : cid }
+const titled = cid => { const r = known.rules[cid]; return r?.replaced && r.label ? `${read.isName(r.by) ? r.by + '/' : ''}${r.label}, ${r.replaced.kind === 'wrong' ? 'withdrawn' : 'older version'}` : label(cid) }
+const who = name => h('a', { class: 'who', href: '#' + name }, mark(name), h('span', {}, read.isName(name) ? name : 'Without a name'))
 
 /** One proof. A page about a writer, a rule or a contract leaves out what its title says already. */
 const row = (x, without = '') => h('li', { class: 'entry' + (without ? ' two' : '') },
   without === 'who' ? null : h('div', {}, who(x.by), h('small', {}, ago(x))),
-  without === 'rule' ? null : h('div', {}, h('a', { class: 'q', href: '#' + x.rule }, question(x.rule)), h('small', { class: 'id' }, label(x.rule))),
+  without === 'rule' ? null : h('div', {}, h('a', { class: 'q', href: '#' + x.rule }, question(x.rule)), h('small', { class: 'id' }, titled(x.rule))),
   h('div', { class: 'what' }, h('a', { href: '#' + (without === 'contract' ? x.cid : x.contract) }, without === 'contract' ? 'The proof' : title(x.contract)),
     h('small', {}, h('a', { href: '#' + x.cid }, says(x)), without === 'who' ? ' · ' + ago(x) : ''),
-    x.more ? h('small', {}, h('a', { href: '#' + x.by }, 'More by ' + x.by)) : null))
+    x.more && read.isName(x.by) ? h('small', {}, h('a', { href: '#' + x.by }, 'More by ' + x.by)) : null))
 const rows = (list, without) => list.length ? h('ol', { class: 'feed' }, list.map(x => row(x, without))) : h('p', { class: 'none' }, 'No proof yet')
-const rule = cid => h('li', { class: 'entry two' }, h('div', {}, h('a', { class: 'q', href: '#' + cid }, question(cid)), h('small', { class: 'id' }, label(cid))),
+const rule = cid => h('li', { class: 'entry two' }, h('div', {}, h('a', { class: 'q', href: '#' + cid }, question(cid)), h('small', { class: 'id' }, titled(cid))),
   h('div', { class: 'what' }, known.rules[cid].proofs ? plural(known.rules[cid].proofs, 'proof') : h('a', { href: '#' + cid }, 'Prove it')))
 const more = (ask, f) => {
   if (!f.next) return null
@@ -158,26 +161,31 @@ const pages = {
   name(name, p, f, wide) {
     const at = read.isName(name), list = f.proofs.length ? f.proofs : (p?.proofs || []).map(x => ({ ...x, by: name, seen: Date.now() / 1000, checked: !!data.checked[x.cid] }))
     for (const r of p?.rules || []) known.rules[r.cid] ??= { ...r, by: name, proofs: list.filter(x => x.rule === r.cid).length }
+    for (const { old, by, kind, reason } of p?.replaced || []) {
+      const next = known.rules[by]
+      if (next && at) known.rules[old] ??= { label: next.label, summary: next.summary, by: name, proofs: list.filter(x => x.rule === old).length, replaced: { by, kind, reason } }
+    }
     const rules = p ? p.rules.map(r => r.cid) : Object.keys(f.rules).filter(cid => f.rules[cid].by === name)
     const button = p?.live && at && f.heard && !f.listed && p.rules.length + p.proofs.length ? h('p', {}, h('button', { class: 'btn', onclick: async () => {
       button.replaceChildren('Reading…')
       try { await add(name); await show() } catch (e) { button.replaceChildren(e.message + '.') }
     } }, 'List this name')) : null
-    return [h('h1', { class: 'name' }, mark(name), at ? name : 'A root of rules and proofs'), button,
+    return [h('h1', { class: 'name' }, mark(name), at ? name : 'Published without a name'), button,
       h('p', { class: 'text none' }, counts({ proofs: Math.max(list.length, f.writers[0]?.proofs || 0), rules: rules.length })),
       list.length ? [h('h2', {}, 'Proofs'), rows(list, 'who'), more({ by: name }, f)] : null,
       rules.length ? [h('h2', {}, 'Rules'), h('ol', { class: 'feed' }, rules.map(rule)), run('ethotype list ' + name)] : null,
-      p ? facts([['Root', p.root], ['Notices about models', p.top.notices]]) : null].flat()
+      p ? facts([[p.root.startsWith('bafy') ? 'Document' : 'Root', p.root], ['Notices about models', p.top.notices]]) : null].flat()
   },
   rule(cid, f, inputs) {
-    const r = known.rules[cid]
-    return [h('h1', {}, question(cid)), h('p', { class: 'by' }, r ? [who(r.by), h('span', { class: 'id' }, label(cid))] : h('span', { class: 'id' }, cid)),
-      h('h2', {}, 'Proven for'), rows(f.proofs, 'rule'), more({ rule: cid }, f),
-      h('h2', {}, 'Prove it for your contract'), run('ethotype init ' + label(cid)),
-      h('h2', {}, 'Check a contract'), run(command(cid, inputs)),
+    const r = known.rules[cid], gone = r?.replaced, next = gone?.by && h('p', {}, h('a', { class: 'btn', href: '#' + gone.by }, 'Go to the new version'))
+    return [h('h1', {}, question(cid)), h('p', { class: 'by' }, r ? [who(r.by), h('span', { class: 'id' }, titled(cid))] : h('span', { class: 'id' }, cid)),
+      gone ? h('div', { class: 'gone' }, h('p', {}, h('b', {}, gone.kind === 'wrong' ? 'This rule is withdrawn. ' : 'There is a newer version of this rule. '), gone.reason), next) : null,
+      f.proofs.length || !gone ? [h('h2', {}, 'Proven for'), rows(f.proofs, 'rule'), more({ rule: cid }, f)] : null,
+      gone ? null : [h('h2', {}, 'Prove it for your contract'), run('ethotype init ' + label(cid))],
+      gone?.kind === 'wrong' ? null : [h('h2', {}, 'Check a contract'), run(command(cid, inputs))],
       r?.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
       data.lean[cid] ? [h('h2', {}, 'The rule in Lean'), h('div', { class: 'box' }, h('pre', {}, data.lean[cid]))] : null,
-      facts([['ID', cid]])].flat()
+      facts([['ID', cid]])].flat(2)
   },
   proof(x, inputs) {
     const at = known.contracts[x.contract]?.address, live = x.claim[0] === 'I', needs = inputs.filter(i => i.startsWith('wallet:')).map(i => i.slice(7))
@@ -193,7 +201,7 @@ const pages = {
     const at = address || known.contracts[hash]?.address
     return [h('h1', {}, known.contracts[hash]?.name || 'Contract ' + short(address || hash)), facts([['Address', at], ['Code', 'SHA-256 ' + hash]]),
       h('h2', {}, 'Proofs'), rows(f.proofs, 'contract'), more({ contract: hash }, f),
-      h('h2', {}, 'Prove a rule for it'), run('ethotype init ' + (Object.entries(known.rules).filter(([, r]) => read.isName(r.by)).map(([cid]) => label(cid))[0] || 'DOMAIN/RULE'))]
+      h('h2', {}, 'Prove a rule for it'), run('ethotype init ' + (Object.entries(known.rules).filter(([, r]) => read.isName(r.by) && !r.replaced).map(([cid]) => label(cid))[0] || 'DOMAIN/RULE'))]
   }
 }
 
@@ -222,7 +230,7 @@ async function answer(q, wide) {
   const x = (await feed({ q }, wide)).proofs.find(x => x.cid === q)
   if (x) return pages.proof(x, await inputs(x.rule))
   if (!wide) return null
-  if (q.startsWith('bafy')) { const b = read.cbor(await read.block(q)); if (!b.predicate) throw Error('This ID is no rule, proof or root'); return pages.rule(q, about, await inputs(q)) }
+  if (q.startsWith('bafy')) { const b = read.cbor(await read.block(q)); if (b.format === 'pcc-root-v2') return pages.name(q, await load(q, true), about, wide); if (!b.predicate) throw Error('This ID is no rule, no proof and no document'); return pages.rule(q, about, await inputs(q)) }
   if ((await read.block(q))[0] === 123) return pages.name(q, await load(q, true), about, wide)
   const proof = await read.proof(q)
   return pages.proof(proof, await inputs(proof.rule))
@@ -234,16 +242,28 @@ function chain(name) {
   const p = publishers.get(name)
   $('which').replaceChildren(...Object.keys(data.names).filter(n => publishers.has(n)).map(n => h('button', { class: 'tag', 'aria-pressed': String(n === name), onclick: () => chain(n) }, n)))
   if (!p?.proofs.length) return
-  const x = p.proofs.find(x => x.claim === 'PASS') || p.proofs[0], r = p.rules.find(r => r.cid === x.rule) || p.rules[0], at = read.place(name), index = p.top.proofs[0]
+  const x = p.proofs.find(x => x.claim === 'PASS') || p.proofs[0], r = p.rules.find(r => r.cid === x.rule) || p.rules[0], at = read.place(name)
   const step = (title, about, text, link) => h('li', {}, h('div', {}, h('h3', {}, title), h('p', {}, about)), h('pre', {}, marked(text, link)))
-  const entry = JSON.stringify({ format: 'pcc-catalog-v1', properties: { [r.label]: { cid: r.cid, summary: r.summary } } }, null, 2)
+  const last = step('The proof', `Its first line says what it proves: this rule, for these ${bytes(x.size)} of code. Lean checks the rest.`, x.line, x.claim)
+  const show = o => JSON.stringify(o, (_, v) => v || undefined, 2)
+  if (p.top.format === 'pcc-root-v2') {
+    const { cid, label, model, summary } = r, others = p.replaced.length ? `, ${plural(p.replaced.length, 'older version')}` : ''
+    $('chain').replaceChildren(
+      step('The name', `One ${at.kind}. Whoever owns the name decides what it publishes.`, `${at.on}\n${at.key}\n${at.value(p.root)}`, p.root),
+      step('The document', `One block with everything: ${plural(p.rules.length, 'rule')}, ${plural(p.proofs.length, 'proof')}${others}. The next two pictures are rows of it.`, `${p.top.format}\n\n${p.root}`),
+      step('A rule', 'It has a short name and an ID. The ID never changes, and the name can go on to a better version.', show({ name: label, rule: cid, model, summary }), cid),
+      step('A proof in the list', 'From a rule and a contract to a proof. The list needs no trust, because every proof is checked.', show({ rule: x.rule, contract: x.contract, claim: x.claim, proof: x.cid }), x.cid),
+      last)
+    return
+  }
+  const entry = show({ format: 'pcc-catalog-v1', properties: { [r.label]: { cid: r.cid, summary: r.summary } } })
   $('chain').replaceChildren(
     step('The name', `One ${at.kind}. Whoever owns the name decides what it publishes.`, `${at.on}\n${at.key}\n${at.value(p.root)}`, p.root),
     step('The root', 'Says where the rules and the proofs are.', JSON.stringify(p.top, null, 2), p.top.rules),
     step('The rules', `Each rule has a short name and an ID. This is one of ${p.rules.length}.`, entry, r.cid),
     step('The list of proofs', `From a rule and a contract to a proof. This is one of ${p.proofs.length}. The list needs no trust, because every proof is checked.`,
-      `pcc-index-v1  ${index}\n\n${x.rule}\n  ${x.contract}\n    ${x.cid}`, x.cid),
-    step('The proof', `Its first line says what it proves: this rule, for these ${bytes(x.size)} of code. Lean checks the rest.`, x.line, 'PASS'))
+      `pcc-index-v1  ${p.top.proofs[0]}\n\n${x.rule}\n  ${x.contract}\n    ${x.cid}`, x.cid),
+    last)
 }
 
 let turn = 0

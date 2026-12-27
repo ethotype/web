@@ -64,7 +64,7 @@ expected-safe-implementation</pre></div>
 <pre><b>ethotype publish --domain you.eth</b>
 Name:   you.eth
 Key:    eth.ethotype
-Value:  ipfs://bafkrei…</pre></div>
+Value:  ipfs://bafyrei…</pre></div>
     </div>
   </section>
 
@@ -104,18 +104,18 @@ Value:  ipfs://bafkrei…</pre></div>
 <main id="page-formats" hidden>
   <section class="band look">
     <h1>From a name to a proof</h1>
-    <p class="lead">Five small pieces of public data. Each one names the next by its hash, so it does not matter who sends it.</p>
+    <p class="lead">Every step names the next by its hash, so it does not matter who sends it.</p>
     <p id="which"></p>
   </section>
   <section class="band"><ol id="chain"></ol></section>
   <section class="band night">
     <h2>Build your own explorer</h2>
-    <p>This one asks public <a href="https://github.com/ethotype/indexer">indexes</a> what is new, and anyone can run one. Your browser reads the rest, with <a href="read.js">one file without dependencies</a>.</p>
+    <p>This one asks public <a href="https://github.com/ethotype/indexer">indexes</a> what is new, and anyone can run one. Your browser reads the rest, with <a href="read.js">read.js</a> and <a href="document.js">document.js</a>, two files without dependencies.</p>
     <div class="trio">
       <div><h3>Your ENS name</h3><pre>Key:    eth.ethotype
-Value:  ipfs://ROOT</pre></div>
+Value:  ipfs://DOCUMENT</pre></div>
       <div><h3>Your domain</h3><pre>_dnslink.etho.example.org
-TXT  dnslink=/ipfs/ROOT</pre></div>
+TXT  dnslink=/ipfs/DOCUMENT</pre></div>
     </div>
   </section>
 </main>
