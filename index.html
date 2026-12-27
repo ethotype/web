@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ethotype open protocol</title>
+<meta name="claude:search" content="Home page and proof explorer of Ethotype, an open protocol for smart contracts with proven behaviour. Look up an ENS name, a contract address or an ID to see rules, contracts and the proofs that connect them. A blue page with a picture of three stacked layers, command examples and a walk through the data formats. A block explorer for proofs.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Ethotype is an open protocol for contracts with proven behaviour. Publish a rule, prove it for a contract, check it on your own machine.">
+<link rel="icon" href="brand.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="band">
+  <a class="brand" href="#home"><img src="brand.svg" alt="" width="28" height="30">Ethotype</a>
+  <nav>
+    <a href="#explore">Explore</a>
+    <a href="#formats">Formats</a>
+    <a href="https://www.npmjs.com/package/ethotype">npm</a>
+    <a href="https://github.com/ethotype">GitHub</a>
+  </nav>
+</header>
+
+<main id="page-home">
+  <section class="band hero">
+    <div>
+      <h1>Contracts with proven behaviour</h1>
+      <p class="lead">Ethotype is an open protocol. Anyone can publish a rule, anyone can prove it for a contract, and you check the proof on your own machine.</p>
+      <p class="acts"><a class="btn" href="#explore">Explore the proofs</a><button class="cmd" data-copy="npm install -g ethotype"><code>npm install -g ethotype</code></button></p>
+    </div>
+    <div class="pic">
+      <svg viewBox="0 0 400 430" role="img" aria-label="Three layers: a rule on top, a proof in the middle, a contract at the bottom">
+        <g class="slab s3"><path d="M10 312 200 407 390 312V336L200 431 10 336z"/><path d="M10 312 200 217 390 312 200 407z"/><path d="M200 407 390 312V336L200 431z"/></g>
+        <g class="slab s2"><path d="M10 208 200 303 390 208V232L200 327 10 232z"/><path d="M10 208 200 113 390 208 200 303z"/><path d="M200 303 390 208V232L200 327z"/></g>
+        <g class="slab s1"><path d="M10 104 200 199 390 104V128L200 223 10 128z"/><path d="M10 104 200 9 390 104 200 199z"/><path d="M200 199 390 104V128L200 223z"/></g>
+      </svg>
+      <ol>
+        <li><b>Rule</b>A transfer moves exactly the amount.</li>
+        <li><b>Proof</b>It holds for every transfer, not only the tested ones.</li>
+        <li><b>Contract</b>DAI, the code that runs on Ethereum.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>What is proven so far</h2>
+    <div id="latest"></div>
+    <p><a class="more" href="#explore">Look up a name, a contract or a rule</a></p>
+  </section>
+
+  <section class="band night">
+    <h2>Three commands</h2>
+    <div class="trio">
+      <div><h3>Read the rules of a publisher</h3>
+<pre><b>ethotype list johba37.eth</b>
+sole-spending-permission
+sole-exit-permission-48h
+expected-safe-implementation</pre></div>
+      <div><h3>Check a contract</h3>
+<pre><b>ethotype check \
+  winterlock.app/exact-transfer \
+  0x6B175474E89094C44Da98b954EedeAC495271d0F</b>
+<i>PASS</i></pre></div>
+      <div><h3>Publish under your own name</h3>
+<pre><b>ethotype publish --domain you.eth</b>
+Name:   you.eth
+Key:    eth.ethotype
+Value:  ipfs://bafkrei…</pre></div>
+    </div>
+  </section>
+
+  <section class="band">
+    <h2>Take any part. Nobody has to let you in.</h2>
+    <div class="trio parts">
+      <div><svg viewBox="0 0 36 38" aria-hidden="true"><path class="on" d="M1 10 18 1l17 9-17 9z"/><path d="m1 19 5.6-3 11.4 6 11.4-6 5.6 3-17 9z"/><path d="m1 28 5.6-3 11.4 6 11.4-6 5.6 3-17 9z"/></svg>
+        <h3>Write a rule</h3><p>A wallet, a lending market or a DAO says what a contract has to do. The rule stands under its own name.</p></div>
+      <div><svg viewBox="0 0 36 38" aria-hidden="true"><path d="M1 10 18 1l17 9-17 9z"/><path class="on" d="m1 19 5.6-3 11.4 6 11.4-6 5.6 3-17 9z"/><path d="m1 28 5.6-3 11.4 6 11.4-6 5.6 3-17 9z"/></svg>
+        <h3>Prove it</h3><p>The contract’s team, an auditor or an AI agent writes the proof in Lean, the language mathematicians use for theirs.</p></div>
+      <div><svg viewBox="0 0 36 38" aria-hidden="true"><path d="M1 10 18 1l17 9-17 9z"/><path d="m1 19 5.6-3 11.4 6 11.4-6 5.6 3-17 9z"/><path class="on" d="m1 28 5.6-3 11.4 6 11.4-6 5.6 3-17 9z"/></svg>
+        <h3>Require it</h3><p>Whoever lists, holds or calls a contract checks the proof and decides in seconds, also for code nobody has seen before.</p></div>
+    </div>
+  </section>
+</main>
+
+<main id="page-explore" hidden>
+  <section class="band look">
+    <h1 id="title">Explore</h1>
+    <form id="find"><label for="q">ENS name, domain, contract address or ID</label>
+      <span><input id="q" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="johba37.eth"><button class="btn">Look up</button></span></form>
+    <p id="tries"></p>
+  </section>
+  <section class="band" id="out" aria-live="polite"></section>
+</main>
+
+<main id="page-formats" hidden>
+  <section class="band look">
+    <h1>From a name to a proof</h1>
+    <p class="lead">Five small pieces of public data. Each one names the next by its hash, so it does not matter who sends it.</p>
+    <p id="which"></p>
+  </section>
+  <section class="band"><ol id="chain"></ol></section>
+  <section class="band night">
+    <h2>Build your own explorer</h2>
+    <p>This one has no server. It reads everything in your browser, in <a href="read.js">one file without dependencies</a>.</p>
+    <div class="trio">
+      <div><h3>Your ENS name</h3><pre>Key:    eth.ethotype
+Value:  ipfs://ROOT</pre></div>
+      <div><h3>Your domain</h3><pre>_dnslink.etho.example.org
+TXT  dnslink=/ipfs/ROOT</pre></div>
+    </div>
+  </section>
+</main>
+
+<footer class="band"><span>Ethotype, an open protocol</span><a href="https://github.com/johba37/proof-carrying-contracts">The idea</a><a href="https://www.npmjs.com/package/ethotype">npm</a><a href="https://github.com/ethotype">GitHub</a></footer>
+<noscript><p class="band">The explorer needs JavaScript.</p></noscript>
+<script type="module" src="app.js"></script>
+</body>
+</html>
