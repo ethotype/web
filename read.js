@@ -1,6 +1,6 @@
-// Reads what a name publishes: record -> root -> catalog and index -> proof. No server and no library.
+// Reads what a name publishes: record -> document -> rule and proof. No server and no library.
 // A block counts only if it has the hash that its CID names, so it does not matter who sends it.
-import { LIMIT, Link, isCid, base32, unbase32, decode, open, openPage, listed } from './document.js'
+import { LIMIT, Link, isCid, isId, base32, unbase32, decode, open, openPage, listed } from './document.js'
 export { LIMIT, isCid, base32, unbase32 }
 
 export const KEY = 'eth.ethotype'
@@ -64,7 +64,6 @@ export async function block(cid) {
   files.put(cid, data) || kept.set(cid, data)
   return data
 }
-const json = async cid => JSON.parse(utf8(await block(cid)))
 
 // Ethereum
 let id = 0
@@ -148,20 +147,8 @@ export async function rootOf(name) {
   const found = name.endsWith('.eth') ? await text(name) : await txt('_dnslink.etho.' + name)
   if (!found) throw Error(`${name} publishes no rules or proofs yet`)
   const cid = found.replace(name.endsWith('.eth') ? 'ipfs://' : 'dnslink=/ipfs/', '')
-  if (!isCid(cid)) throw Error(`The record of ${name} names no root`)
+  if (!isId(cid)) throw Error(`The record of ${name} names no document`)
   return cid
-}
-
-// A list of proofs can have a name that changes. It needs no proof of its own, because every proof in it is checked.
-async function indexCid(entry) {
-  if (isCid(entry)) return entry
-  return first(GATEWAYS.map(async g => {
-    const answer = await fetch(`${g}/ipns/${entry}?format=raw`, { signal: soon(12000), credentials: 'omit' })
-    if (!answer.ok) throw Error()
-    const data = await body(answer), cid = base32(join([1, 0x71, 0x12, 32], await sha256(data)))
-    files.put(cid, data) || kept.set(cid, data)
-    return cid
-  }), 'The list of proofs could not be found')
 }
 
 // The blocks that a document brings along. Each one counts if something links its hash.
@@ -198,21 +185,11 @@ export async function whole(name, root, data, most = Infinity) {
   return { name, root, top: { format: doc.format, checks: doc.checks instanceof Link ? doc.checks.cid : undefined }, rules, replaced, proofs, missing }
 }
 
-/** What a name publishes. The ID says which format it is: a root of 0.3 is a raw block. */
+/** What a name publishes. An ID stands for a document without a name. */
 export async function publisher(name, root, most) {
   root ||= isCid(name) ? name : await rootOf(name)
-  if (root.startsWith('bafy')) return whole(name, root, await block(root), most)
-  const top = await json(root)
-  if (top.format !== 'pcc-root-v1') throw Error('This block is not the root of a publisher')
-  const catalog = top.rules ? await json(top.rules) : { properties: {} }
-  const line = v => typeof v === 'string' ? v.slice(0, 2000) : ''
-  const rules = Object.entries(catalog.properties || {}).filter(([label, rule]) => /^[a-z0-9][a-z0-9-]{0,99}$/.test(label) && isCid(rule?.cid))
-    .map(([label, rule]) => ({ ...rule, label, summary: line(rule.summary), fail: line(rule.fail) }))
-  const lists = await Promise.allSettled((Array.isArray(top.proofs) ? top.proofs : []).slice(0, 4).map(async entry => cbor(await block(await indexCid(entry)))))
-  const proofs = lists.flatMap(l => l.status === 'fulfilled' && l.value.format === 'pcc-index-v1' ? Object.entries(l.value.proofs) : [])
-    .flatMap(([rule, found]) => Object.entries(found).map(([contract, cid]) => ({ rule, contract, cid })))
-    .filter(x => isCid(x.rule) && isCid(x.cid) && /^[0-9a-f]{64}$/.test(x.contract))
-  return { name, root, top, rules, replaced: [], proofs, missing: lists.filter(l => l.status === 'rejected').length }
+  if (!isId(root)) throw Error('This block is not the document of a publisher')
+  return whole(name, root, await block(root), most)
 }
 
 // Only the first line is unpacked. It says what the proof is about.
@@ -228,12 +205,12 @@ export async function proof(cid) {
   reader.cancel().catch(() => {})
   line = line.split('\n')[0]
   const [format, claim, rule, size, contract, library, , ...premises] = line.split(' ')
-  if (format !== 'pcc-proof-v1' || !['PASS', 'FAIL', 'IFF', 'IF'].includes(claim)) throw Error('This block is not a proof')
+  if (format !== 'ethotype-proof-v1' || !['PASS', 'FAIL', 'IFF', 'IF'].includes(claim)) throw Error('This block is not a proof')
   return { cid, line, claim, rule, size: +size, contract, library: library === '-' ? '' : library, premises, packed: data.length }
 }
 
-/** The list has to say the same as the proof. A list of 0.3 names no library. */
-export const agrees = (proof, x) => proof.rule === x.rule && proof.contract === x.contract && (x.library === undefined || x.library === proof.library)
+/** The list has to say the same as the proof. */
+export const agrees = (proof, x) => proof.rule === x.rule && proof.contract === x.contract && proof.library === x.library
 
 // What a rule asks for beside the code of the contract, such as "wallet:signer"
 export async function inputs(cid) {

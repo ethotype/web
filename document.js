@@ -1,4 +1,4 @@
-// The document of a publisher: one DAG-CBOR block with all lists, format pcc-root-v2. Reads it strictly and writes it.
+// The document of a publisher: one DAG-CBOR block with all lists. github.com/ethotype/format defines it. Reads it strictly and writes it.
 
 export const LIMIT = 1 << 20, ROWS = 8192, PAGES = 16, SAME = 4
 const RAW = 0x55, DAG = 0x71
@@ -178,7 +178,7 @@ function start(data, format) {
   return doc
 }
 export function open(data) {
-  const doc = start(data, 'pcc-root-v2')
+  const doc = start(data, 'ethotype-document-v1')
   lists(doc, Object.keys(FIELDS))
   some(doc, 'older', PAGES, link(DAG))
   if (doc.older && !once(doc.older.map(l => l.cid))) no('older')
@@ -188,7 +188,7 @@ export function open(data) {
   return doc
 }
 export function openPage(data) {
-  const doc = start(data, 'pcc-page-v1')
+  const doc = start(data, 'ethotype-page-v1')
   if (!doc.proofs) no('proofs')
   lists(doc, ['proofs'])
   return doc

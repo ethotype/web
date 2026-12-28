@@ -119,9 +119,9 @@ function ago(x) {
 const title = hash => known.contracts[hash]?.name || short(known.contracts[hash]?.address || hash)
 const says = x => x.claim[0] === 'I' ? (x.checked ? 'depends on values' : 'claims to depend on values') : (x.checked ? '' : 'claims ') + x.claim
 const question = cid => known.rules[cid]?.summary || known.rules[cid]?.label || short(cid)
-// The name of an old rule leads to the new one, so only its ID still means the old one
-const label = cid => { const r = known.rules[cid]; return r?.label && !r.replaced ? (read.isName(r.by) ? r.by + '/' : '') + r.label : cid }
-const titled = cid => { const r = known.rules[cid]; return r?.replaced && r.label ? `${read.isName(r.by) ? r.by + '/' : ''}${r.label}, ${r.replaced.kind === 'wrong' ? 'withdrawn' : 'older version'}` : label(cid) }
+// What a command can use. The name of an old rule leads to the new one, so only its ID still means the old one
+const label = cid => { const r = known.rules[cid]; return r?.label && !r.replaced && read.isName(r.by) ? r.by + '/' + r.label : cid }
+const titled = cid => { const r = known.rules[cid]; return r?.label ? (read.isName(r.by) ? r.by + '/' : '') + r.label + (!r.replaced ? '' : r.replaced.kind === 'wrong' ? ', withdrawn' : ', older version') : cid }
 const who = name => h('a', { class: 'who', href: '#' + name }, mark(name), h('span', {}, read.isName(name) ? name : 'Without a name'))
 
 /** One proof. A page about a writer, a rule or a contract leaves out what its title says already. */
@@ -174,7 +174,7 @@ const pages = {
       h('p', { class: 'text none' }, counts({ proofs: Math.max(list.length, f.writers[0]?.proofs || 0), rules: rules.length })),
       list.length ? [h('h2', {}, 'Proofs'), rows(list, 'who'), more({ by: name }, f)] : null,
       rules.length ? [h('h2', {}, 'Rules'), h('ol', { class: 'feed' }, rules.map(rule)), run('ethotype list ' + name)] : null,
-      p ? facts([[p.root.startsWith('bafy') ? 'Document' : 'Root', p.root], ['Notices about models', p.top.notices]]) : null].flat()
+      p ? facts([['Document', p.root]]) : null].flat()
   },
   rule(cid, f, inputs) {
     const r = known.rules[cid], gone = r?.replaced, next = gone?.by && h('p', {}, h('a', { class: 'btn', href: '#' + gone.by }, 'Go to the new version'))
@@ -226,12 +226,12 @@ async function answer(q, wide) {
   if (/^(0x)?([0-9a-f]{2}){20,}$/.test(q)) { const hash = read.hex(await read.sha256(read.unhex(q))); return pages.contract(hash, '', await feed({ contract: hash }, wide)) }
   if (!read.isCid(q)) return pages.all(await feed({ q }, wide), { q })
   const about = await feed({ rule: q }, wide)
-  if (about.rules[q]) return pages.rule(q, about, await inputs(q))
+  // A withdrawn rule has no command, so nobody has to wait for its block
+  if (about.rules[q]) return pages.rule(q, about, about.rules[q].replaced?.kind === 'wrong' ? [] : await inputs(q))
   const x = (await feed({ q }, wide)).proofs.find(x => x.cid === q)
   if (x) return pages.proof(x, await inputs(x.rule))
   if (!wide) return null
-  if (q.startsWith('bafy')) { const b = read.cbor(await read.block(q)); if (b.format === 'pcc-root-v2') return pages.name(q, await load(q, true), about, wide); if (!b.predicate) throw Error('This ID is no rule, no proof and no document'); return pages.rule(q, about, await inputs(q)) }
-  if ((await read.block(q))[0] === 123) return pages.name(q, await load(q, true), about, wide)
+  if (q.startsWith('bafy')) { const b = read.cbor(await read.block(q)); if (b.format === 'ethotype-document-v1') return pages.name(q, await load(q, true), about, wide); if (!b.predicate) throw Error('This ID is no rule, no proof and no document'); return pages.rule(q, about, await inputs(q)) }
   const proof = await read.proof(q)
   return pages.proof(proof, await inputs(proof.rule))
 }
@@ -246,24 +246,13 @@ function chain(name) {
   const step = (title, about, text, link) => h('li', {}, h('div', {}, h('h3', {}, title), h('p', {}, about)), h('pre', {}, marked(text, link)))
   const last = step('The proof', `Its first line says what it proves: this rule, for these ${bytes(x.size)} of code. Lean checks the rest.`, x.line, x.claim)
   const show = o => JSON.stringify(o, (_, v) => v || undefined, 2)
-  if (p.top.format === 'pcc-root-v2') {
-    const { cid, label, model, summary } = r, others = p.replaced.length ? `, ${plural(p.replaced.length, 'older version')}` : ''
-    $('chain').replaceChildren(
-      step('The name', `One ${at.kind}. Whoever owns the name decides what it publishes.`, `${at.on}\n${at.key}\n${at.value(p.root)}`, p.root),
-      step('The document', `One block with everything: ${plural(p.rules.length, 'rule')}, ${plural(p.proofs.length, 'proof')}${others}. The next two pictures are rows of it.`, `${p.top.format}\n\n${p.root}`),
-      step('A rule', 'It has a short name and an ID. The ID never changes, and the name can go on to a better version.', show({ name: label, rule: cid, model, summary }), cid),
-      step('A proof in the list', 'From a rule and a contract to a proof. The list needs no trust, because every proof is checked.', show({ rule: x.rule, contract: x.contract, claim: x.claim, proof: x.cid }), x.cid),
-      last)
-    return
-  }
-  const entry = show({ format: 'pcc-catalog-v1', properties: { [r.label]: { cid: r.cid, summary: r.summary } } })
-  $('chain').replaceChildren(
+  const others = p.replaced.length ? `, ${plural(p.replaced.length, 'older version')}` : ''
+  $('chain').replaceChildren(...[
     step('The name', `One ${at.kind}. Whoever owns the name decides what it publishes.`, `${at.on}\n${at.key}\n${at.value(p.root)}`, p.root),
-    step('The root', 'Says where the rules and the proofs are.', JSON.stringify(p.top, null, 2), p.top.rules),
-    step('The rules', `Each rule has a short name and an ID. This is one of ${p.rules.length}.`, entry, r.cid),
-    step('The list of proofs', `From a rule and a contract to a proof. This is one of ${p.proofs.length}. The list needs no trust, because every proof is checked.`,
-      `pcc-index-v1  ${p.top.proofs[0]}\n\n${x.rule}\n  ${x.contract}\n    ${x.cid}`, x.cid),
-    last)
+    step('The document', `One block with everything: ${plural(p.rules.length, 'rule')}, ${plural(p.proofs.length, 'proof')}${others}. The next two steps are rows of it.`, `${p.top.format}\n\n${p.root}`),
+    r && step('A rule', 'It has a short name and an ID. The ID never changes, and the name can go on to a better version.', show({ name: r.label, rule: r.cid, model: r.model, summary: r.summary }), r.cid),
+    step('A proof in the list', 'From a rule and a contract to a proof. The list needs no trust, because every proof is checked.', show({ rule: x.rule, contract: x.contract, claim: x.claim, proof: x.cid }), x.cid),
+    last].filter(Boolean))
 }
 
 let turn = 0
