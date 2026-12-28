@@ -131,7 +131,7 @@ const FIELDS = {
   rules: { name: [name, 1], rule: [link(DAG), 1], model: [link(DAG), 1], summary: [line(160)], fail: [line(160)], details: [line(1200)], names: [link(RAW)] },
   replaced: { old: [v => isId(v) || isProgram(v), 1], by: [link(DAG)], kind: [v => name(v) && v.length < 33, 1], reason: [line(160), 1] },
   places: { chain: [like(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/), 1], from: [v => Number.isInteger(v) && v < 253402300800, 1], fork: [like(/^[0-9a-z.-]{1,32}$/)], model: [link(DAG)], reason: [line(160)] },
-  proofs: { rule: [link(DAG), 1], contract: [v => v instanceof Uint8Array && v.length === 32, 1], claim: [v => ['PASS', 'FAIL', 'IFF', 'IF'].includes(v), 1], proof: [link(RAW), 1], library: [link(DAG)], code: [link(RAW)] }
+  proofs: { rule: [link(DAG), 1], contract: [v => v instanceof Uint8Array && v.length === 32, 1], proof: [link(RAW), 1], library: [link(DAG)], code: [link(RAW)] }
 }
 const byText = key => (a, b) => compare(bytes(a[key]), bytes(b[key]))
 const model = row => row.model ? id(row.model) : new Uint8Array()
@@ -196,8 +196,8 @@ export function openPage(data) {
 
 /** The proofs of a document in the form that the rest of the program uses, and back. */
 const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join('')
-export const listed = doc => (doc.proofs || []).map(r => ({ rule: r.rule.cid, contract: hex(r.contract), cid: r.proof.cid, claim: r.claim, library: r.library?.cid || '' }))
-const row = x => ({ rule: new Link(x.rule), contract: Uint8Array.from(x.contract.match(/../g), b => parseInt(b, 16)), claim: x.claim, proof: new Link(x.cid), library: x.library ? new Link(x.library) : undefined, code: x.code ? new Link(x.code) : undefined })
+export const listed = doc => (doc.proofs || []).map(r => ({ rule: r.rule.cid, contract: hex(r.contract), cid: r.proof.cid, library: r.library?.cid || '' }))
+const row = x => ({ rule: new Link(x.rule), contract: Uint8Array.from(x.contract.match(/../g), b => parseInt(b, 16)), proof: new Link(x.cid), library: x.library ? new Link(x.library) : undefined, code: x.code ? new Link(x.code) : undefined })
 
 /** Whether a proof can stand in a list at all. */
 export const fits = x => [x.rule, x.cid, x.library, x.code].every(c => !c || exact(c)) && /^[0-9a-f]{64}$/.test(x.contract)

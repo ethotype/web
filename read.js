@@ -232,8 +232,8 @@ export async function proof(cid) {
   return { cid, line, claim, rule, size: +size, contract, library: library === '-' ? '' : library, premises, packed: data.length }
 }
 
-/** The list has to say the same as the proof. A list of 0.3 has no claim and no library. */
-export const agrees = (proof, x) => proof.rule === x.rule && proof.contract === x.contract && (x.claim === undefined || x.claim === proof.claim && x.library === proof.library)
+/** The list has to say the same as the proof. A list of 0.3 names no library. */
+export const agrees = (proof, x) => proof.rule === x.rule && proof.contract === x.contract && (x.library === undefined || x.library === proof.library)
 
 // What a rule asks for beside the code of the contract, such as "wallet:signer"
 export async function inputs(cid) {
