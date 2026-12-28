@@ -10,23 +10,51 @@ On Morpho Blue, anyone can create a market for a new token. One assumption about
 
 Market creation doesn't check this. You, the depositor, carry the risk.
 
-## The same problem elsewhere
+**The platform sets the rules, an independent developer writes the code, and you live with the consequences.** Browser extensions and app plugins have the same problem.
 
-A browser extension checks your spelling. Does your draft leave your laptop? You let a photo app crop a picture. Does it keep a copy?
+Let's turn that comment into something you can check, one step at a time.
 
-Granting access leaves those questions unanswered. The same problem arises whenever a platform lets others extend what it does.
+## Step 1: The platform writes a rule
 
-**The platform sets the rules, an independent developer writes the code, and you live with the consequences.**
+A comment leaves room for interpretation. A rule doesn't. For Morpho's comment we wrote `quiet-transfer`:
 
-## A certificate of behaviour
+> While `transfer` or `transferFrom` runs, the token starts no call and creates no contract.
 
-In simple cases, a developer can produce a **certificate of behaviour** linking one precise promise to the exact code, with a mathematical proof anyone can check.
+A token that calls nobody can't call back into Morpho.
 
-Whole apps and browser extensions are too complex for our tool today. Morpho's question is within reach.
+## Step 2: The platform fixes the environment
 
-For DAI and WETH9 we proved `quiet-transfer`. Neither transfer function can start a call or create a contract, so neither can call back into Morpho.
+What code does depends on the machine that runs it. So the rule comes with an exact description of that machine, here the [Jaune](https://github.com/skbaek/jaune) model of the EVM. Both are written in Lean, a language for mathematical proofs.
 
-DAI on Ethereum mainnet, output shortened.
+Rule and environment together get one ID, a hash. If either changes, so does the ID.
+
+## Step 3: The developer gets a form
+
+So far, no developer has been involved. What's left is a form with two blanks: the contract and the proof.
+
+![One form in three steps. The platform fills in the rule and the environment. The developer adds the contract and the proof. You check it.](certificate.png)
+
+The tool prints this form for any published rule:
+
+```console
+$ ethotype prove lending.winterlock.app/quiet-transfer MyToken.hex
+```
+
+It creates a file with the finished sentence about this one contract. The proof goes after `by`:
+
+```lean
+theorem MyToken.quiet_transfer : QuietTransfer MyToken.code := by
+```
+
+## Step 4: An LLM fills it in
+
+An agent writes a proof, runs the command again, reads the error and improves the proof until Lean accepts it.
+
+You don't have to trust the agent. If it makes something up, Lean rejects it. If the token does call somebody during a transfer, no proof can exist, however clever the agent is.
+
+## Step 5: You check it
+
+The certificate for DAI is already public. Output shortened:
 
 ```console
 $ ethotype check lending.winterlock.app/quiet-transfer 0x6B175474E89094C44Da98b954EedeAC495271d0F
@@ -36,38 +64,30 @@ Checking the proof with Lean…
 PASS
 ```
 
-PASS rules out that callback. Who can mint DAI is a separate question.
+Your computer reads the bytecode from Ethereum, puts it into the rule and lets Lean check the proof. Once the model is on your machine, that takes about four seconds.
 
-## How it works
+So how much trust does the token developer inherit? **For this promise, none.** You trust the platform to choose the right rule, and you rely on the EVM model, the checker and your Ethereum node.
 
-Follow that DAI check through the three parties.
+## Why now?
 
-![The asker publishes a rule, the builder or anybody else publishes a proof, and the user checks both against the bytes on Ethereum](three-parties.png)
+[Proof-carrying code](https://www.usenix.org/legacy/publications/library/proceedings/osdi96/full_papers/necula/html/index.html) dates from 1996: a system states its policy, and a stranger's program brings the proof. But hardly anyone could afford the proof. For the seL4 operating system kernel in 2009, it [took about 20 person-years](https://www.sigops.org/s/conferences/sosp/2009/papers/klein-sosp09.pdf) for 8,700 lines of C.
 
-1. **The asker turns the comment into a rule.** Here that's `quiet-transfer`, written in the proof language Lean 4: while `transfer` or `transferFrom` runs, no instruction starts a call or creates a contract, whoever the caller is and whatever the state. The rule's ID is a hash that also covers its model of the EVM, so nobody can change the promise unnoticed.
-2. **The builder proves the rule for the exact bytecode.** Anyone else can do it too, and you don't have to know them. DAI's proof is only 199 bytes, because it builds on shared theorems from [Blanc](https://github.com/skbaek/blanc) and the [Jaune](https://github.com/skbaek/jaune) EVM model.
-3. **The user checks it.** Your wallet or command line reads the bytecode at DAI's address and puts it into the rule. That gives the sentence to prove. [Lean's kernel](https://lean-lang.org/doc/reference/latest/Elaboration-and-Compilation/) then checks whether the proof proves exactly this sentence, so a proof of something easier doesn't pass. For DAI this took four seconds here.
+This year, LLM agents [proved](https://arxiv.org/abs/2607.26306) that 35 production contracts follow their specifications. The nine hardest took six to 35 hours each, on two subscriptions of $200 a month. For Morpho Blue, the first prompt was enough.
 
-Now take a token that notifies the recipient with a call during a transfer. Its developer can promise whatever they like, but a proof of `quiet-transfer` can't exist. If somebody proves the opposite, the check says FAIL. Until then it says UNKNOWN.
+Now that a proof is affordable, what's missing is the form: a rule and its environment, published where every developer can pick them up. [Ethotype](https://github.com/ethotype/format) is an open protocol for that. Platforms publish rules under their ENS name or domain, and anyone can add proofs. An [indexer](https://github.com/ethotype/indexer), which anybody can run, helps to find them. It can omit a proof but can't make a false one pass.
 
-So how much trust does the token developer inherit? For this promise, none. You trust the platform to choose the right rule, and you rely on the EVM model, the checker and your Ethereum node.
+## What this could enable
 
-## One proof for every platform
+**One form for a whole market.** If 20 lending markets ask for the same rule, a token developer fills in one form instead of convincing 20 teams. For 500 tokens, 500 proofs could serve 10,000 integrations.
 
-DAI's proof isn't tied to one lending market. If 20 markets share one rule for 500 tokens, **500 proofs could serve 10,000 integration decisions.**
+**Listings without a queue.** Hooks are contracts that run inside a Uniswap trade. 0x gets [dozens of requests](https://0x.org/post/uniswap-v4-hooks-were-a-mistake) to review them every month. A hook could arrive with its certificate instead. One flaw behind the [$11 million Cork hack](https://dedaub.com/blog/the-11m-cork-protocol-hack-a-critical-lesson-in-uniswap-v4-hook-security/) was a hook function that anybody could call. The rule `dex.winterlock.app/manager-only-entry` excludes that, and it's proved for a [hook on mainnet](https://etherscan.io/address/0x57991106cb7aa27e2771beda0d6522f68524a888).
 
-Producing that many is becoming practical. Language model agents [proved](https://arxiv.org/abs/2607.26306) that the bytecode of 35 production contracts, including core contracts of Safe, Morpho, Compound and Uniswap, follows a specification.
+**Wallets that work with any smart account.** A draft standard for wallets, [ERC-7902](https://eips.ethereum.org/EIPS/eip-7902), relies on a shortlist of audited account contracts. A wallet could instead accept every account that proves what matters, for example that nobody is paid without the owner's signature.
 
-[Ethotype](https://github.com/ethotype/format) is an open protocol for publishing, finding and checking these certificates. To publish, you point an ENS name or DNSSEC domain to an IPFS document. An [indexer](https://github.com/ethotype/indexer), which anybody can run, helps others to find it. It can omit a proof but can't make a false one pass.
+**Extensions outside Ethereum.** Only the environment changes. With an exact model of a plugin system, the rule could say: this spell checker never sends your text anywhere. Contracts come first because they're small and public, and their machine is precisely specified.
 
-## Where else could this help?
+**Code that nobody has read.** Agents write more code than people can review. An agent could deliver its program together with a certificate, and your device would check it before running anything.
 
-**Uniswap v4 hooks.** [0x](https://0x.org/post/uniswap-v4-hooks-were-a-mistake) gets dozens of requests to review hooks every month. It classified just 19.4% of 84,163 hooks across six chains as safe. [Uniswap Labs](https://developers.uniswap.org/hook-allowlist) reviews hooks for its own routing. Which checks could they share?
-
-When Cork Protocol [lost about $11 million](https://dedaub.com/blog/the-11m-cork-protocol-hack-a-critical-lesson-in-uniswap-v4-hook-security/), one flaw was a `beforeSwap` that anybody could call. Under `dex.winterlock.app/manager-only-entry`, only the named pool manager can make a callback succeed. It's proved for [WETHHook](https://etherscan.io/address/0x57991106cb7aa27e2771beda0d6522f68524a888) with Uniswap's mainnet pool manager.
-
-**Smart accounts.** With [EIP-7702](https://eips.ethereum.org/EIPS/eip-7702), an ordinary account can use the code of a contract. The draft standard [ERC-7902](https://eips.ethereum.org/EIPS/eip-7902) requires wallets to maintain a shortlist of audited implementations for this. Could a future revision express some admission criteria as rules? One such rule, no payment without the signer's signature, is proved for a 117-byte demo account.
+Platforms could stop approving developers and start publishing rules. **If you maintain an allowlist: what would you print on the form?**
 
 [Published rules and proofs](https://ethotype.eth.limo), [introduction with commands to try](https://github.com/johba37/proof-carrying-contracts).
-
-If you maintain an allowlist: which sentence does it stand for?
