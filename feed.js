@@ -1,6 +1,6 @@
 // What people see: the newest proofs, with the name of whoever published each one first.
 
-const PAGE = 40, EACH = 3
+const PAGE = 40, EACH = 3, ALL = 200
 const cut = text => text.length > 240 ? text.slice(0, 239) + '…' : text
 /** Everything without a name is one owner. */
 export const owner = name => name.includes('.') ? name.split('.').slice(-2).join('.') : ''
@@ -48,7 +48,7 @@ export function table({ publishers, seen, accepted, refused, home = [] }) {
     if (w) { w.proofs++; w.seen = Math.max(w.seen, x.seen) }
     if (r) r.proofs++
   }
-  for (const r of rules.values()) { const w = writers.get(r.by); if (w) { w.rules++; w.seen = Math.max(w.seen, r.seen) } }
+  for (const r of rules.values()) { const w = writers.get(r.by); if (w) { w.rules += !r.replaced; w.seen = Math.max(w.seen, r.seen) } }
   return { proofs, rules, writers: [...writers.values()].filter(w => w.rules || w.proofs).sort((a, b) => b.seen - a.seen || (a.name < b.name ? -1 : 1)) }
 }
 
@@ -72,7 +72,9 @@ export function page({ proofs, rules, writers }, contracts, ask) {
   const skip = Math.max(0, Math.floor(+ask.skip) || 0), part = found.slice(skip, skip + PAGE)
   const front = !ask.rule && !ask.contract
   const open = front ? [...rules].filter(([, r]) => !r.proofs && !r.replaced && (!ask.by || r.by === ask.by) && has(r.label, r.summary, r.by)).sort((a, b) => b[1].seen - a[1].seen).slice(0, PAGE) : []
-  const named = new Set([...part.map(x => x.rule), ...open.map(([cid]) => cid), ...ask.rule ? [ask.rule] : []])
+  // The page of a publisher has all of its rules, also those that only others have proved
+  const theirs = ask.by ? [...rules.keys()].filter(cid => rules.get(cid).by === ask.by && !old(cid)).slice(0, ALL) : []
+  const named = new Set([...part.map(x => x.rule), ...open.map(([cid]) => cid), ...theirs, ...ask.rule ? [ask.rule] : []])
   return {
     total: found.length, next: skip + PAGE < found.length ? skip + PAGE : null, proofs: part, open: open.map(([cid]) => cid),
     rules: Object.fromEntries([...named].filter(c => rules.has(c)).map(c => [c, rules.get(c)])),
