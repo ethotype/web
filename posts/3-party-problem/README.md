@@ -74,7 +74,7 @@ So how much trust does the token developer inherit? **For this promise, none.** 
 
 This year, LLM agents [proved](https://arxiv.org/abs/2607.26306) that 35 production contracts follow their specifications. The nine hardest took six to 35 hours each, on two subscriptions of $200 a month. For Morpho Blue, the first prompt was enough.
 
-Now that a proof is affordable, what's missing is the form: a rule and its environment, published where every developer can pick them up. [Ethotype](https://github.com/ethotype/format) is an open protocol for that. Platforms publish rules under their ENS name or domain, and anyone can add proofs. An [indexer](https://github.com/ethotype/indexer), which anybody can run, helps to find them. It can omit a proof but can't make a false one pass.
+Now that a proof is affordable, what's missing is the form: a rule and its environment, published where every developer can pick them up. [Ethotype](https://github.com/ethotype/protocol) is an open protocol for that. Platforms publish rules under their ENS name or domain, and anyone can add proofs. An [indexer](https://github.com/ethotype/indexer), which anybody can run, helps to find them. It can omit a proof but can't make a false one pass.
 
 ## What this could enable
 
