@@ -25,7 +25,7 @@ header.band{display:flex;align-items:center;justify-content:space-between;gap:16
 nav{display:flex;gap:clamp(12px,3vw,30px)}
 nav a{color:var(--ink);text-decoration:none;padding:10px 0;font-size:16px;border-bottom:2px solid transparent}
 nav a:hover,nav a[aria-current]{border-color:var(--blue)}
-@media(max-width:480px){nav a[href*=npmjs]{display:none}.brand{font-size:19px}}
+@media(max-width:480px){.brand{font-size:19px}}
 
 .hero{background:var(--field);color:#fff;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.08fr);gap:clamp(28px,5vw,72px);align-items:center;overflow:hidden}
 .lead{font-size:clamp(18px,1.7vw,21px);line-height:1.45;margin-top:20px;max-width:34em}
