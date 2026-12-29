@@ -182,7 +182,9 @@ export async function whole(name, root, data, most = Infinity) {
     if (proofs.length >= most) break
     try { proofs = proofs.concat(listed(openPage(await block(cid)))) } catch { missing++ }
   }
-  return { name, root, top: { format: doc.format, checks: doc.checks instanceof Link ? doc.checks.cid : undefined }, rules, replaced, proofs, missing }
+  // Which model describes which chain, and since when. A row without a model says that none of them does from then on
+  const places = (doc.places || []).map(p => ({ chain: p.chain, from: p.from, model: p.model?.cid || '' }))
+  return { name, root, top: { format: doc.format, checks: doc.checks instanceof Link ? doc.checks.cid : undefined }, rules, replaced, places, proofs, missing }
 }
 
 /** What a name publishes. An ID stands for a document without a name. */

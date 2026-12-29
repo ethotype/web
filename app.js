@@ -149,6 +149,31 @@ const listing = f => {
   const rest = new Map(f.writers.filter(w => read.isName(w.name) && w.rules > (here.get(w.name) || 0)).map(w => [owner(w.name), w.name]))
   return h('ol', { class: 'feed' }, f.shown.map((cid, i) => ruled(cid, f.shown.findLastIndex(c => owner(by(c)) === owner(by(cid))) === i && rest.get(owner(by(cid))))))
 }
+// ---- Environments: the models that rules are written for, and the chains that publishers say they describe ----
+
+const CHAINS = { 'eip155:1': 'Ethereum' }
+const month = at => new Date(at * 1000).toLocaleDateString('en', { month: 'short', year: 'numeric' })
+function models() {
+  const all = new Map(), get = cid => all.get(cid) || all.set(cid, { cid, rules: new Set(), by: new Set(), chains: new Map() }).get(cid)
+  for (const [name, p] of publishers) {
+    if (!read.isName(name)) continue
+    for (const r of p.rules) { const m = get(r.model); m.rules.add(r.cid); m.by.add(name) }
+    // A chain changes with every fork. A row says which model describes the version that begins then
+    for (const x of p.places || []) if (all.has(x.model)) {
+      const starts = get(x.model).chains.get(x.chain) || get(x.model).chains.set(x.chain, new Set()).get(x.chain)
+      starts.add(x.from)
+    }
+  }
+  return [...all.values()].sort((a, b) => b.rules.size - a.rules.size || (a.cid < b.cid ? -1 : 1))
+}
+const where = m => [...m.chains.keys()].map(c => CHAINS[c] || c).join(', ') || 'No chain named'
+const since = m => [...m.chains.values()].map(starts => { const at = [...starts].sort((a, b) => a - b); return at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}` }).join(', ')
+const model = m => h('li', { class: 'entry' },
+  h('div', {}, h('a', { class: 'q', href: '#' + m.cid }, where(m)), h('small', { class: 'id' }, short(m.cid))),
+  h('div', {}, 'Used by ' + [...m.by].join(', '), h('small', {}, since(m))),
+  h('div', { class: 'what' }, h('a', { href: '#' + m.cid }, plural(m.rules.size, 'rule'))))
+const OWN = 'https://github.com/ethotype/cli/blob/main/docs/authoring.md#bring-your-own-definitions'
+
 const more = (ask, f) => {
   if (!f.next) return null
   const button = h('button', { class: 'tag', onclick: async () => {
@@ -173,9 +198,18 @@ const pages = {
     if (ask.q && !f.proofs.length && !f.shown.length && !f.writers.length) throw Error(`Nothing has “${ask.q}” in it`)
     return [
       f.shown.length ? [h('h2', {}, 'Rules'), listing(f)] : null,
+      !ask.q && models().length ? [h('h2', {}, 'Environments'), h('ol', { class: 'feed' }, models().slice(0, 12).map(model)), h('p', { class: 'after' }, h('a', { href: OWN }, 'Bring your own environment'))] : null,
       f.proofs.length ? [h('h2', {}, ask.q ? 'Proofs' : 'New proofs'), rows(f.proofs), more(ask, f)] : null,
       f.writers.length ? [h('h2', {}, 'Publishers'), h('ul', { class: 'writers' }, f.writers.map(w => h('li', {}, who(w.name), h('small', {}, counts(w)))))] : null
     ].flat()
+  },
+  model(m) {
+    const rules = [...m.rules].filter(cid => known.rules[cid] && !known.rules[cid].replaced)
+    return [h('h1', {}, m.chains.size ? 'An environment for ' + where(m) : 'An environment'),
+      h('p', { class: 'text' }, 'The exact description of the machine that a rule is written for. A proof holds for this machine.'),
+      rules.length ? [h('h2', {}, 'Rules written for it'), h('ol', { class: 'feed' }, rules.map(rule))] : null,
+      h('h2', {}, 'Write a rule for it'), run('model = "' + m.cid + '"'), h('p', { class: 'text' }, 'This line goes into the ethotype.toml of your rules. ', h('a', { href: OWN.replace(/#.*/, '#use-a-model-that-somebody-has-published') }, 'How to write a rule')),
+      facts([['Describes', m.chains.size ? h('span', {}, where(m) + ', ' + since(m)) : ''], ['Used by', h('span', {}, ...[...m.by].flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)]))], ['ID', m.cid]])].flat(2)
   },
   name(name, p, f, wide) {
     const at = read.isName(name), list = f.proofs.length ? f.proofs : (p?.proofs || []).map(x => ({ ...x, by: name, seen: Date.now() / 1000, checked: !!data.checked[x.cid] }))
@@ -204,7 +238,7 @@ const pages = {
       gone?.kind === 'wrong' ? null : [h('h2', {}, 'Check a contract'), run(command(cid, inputs))],
       r?.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
       data.lean[cid] ? [h('h2', {}, 'The rule in Lean'), h('div', { class: 'box' }, h('pre', {}, data.lean[cid]))] : null,
-      facts([['ID', cid]])].flat(2)
+      facts([['Environment', (m => m && h('a', { href: '#' + m.cid }, m.chains.size ? where(m) : short(m.cid)))(models().find(m => m.rules.has(cid)))], ['ID', cid]])].flat(2)
   },
   proof(x, inputs) {
     const at = known.contracts[x.contract]?.address, live = x.claim[0] === 'I', needs = inputs.filter(i => i.startsWith('wallet:')).map(i => i.slice(7))
@@ -226,6 +260,9 @@ const pages = {
 
 // Decide what somebody looks for, and answer with a page
 async function answer(q, wide) {
+  const env = read.isCid(q) && models().find(m => m.cid === q)
+  // The page of a publisher names all of its rules
+  if (env) { await Promise.all([...env.by].map(name => feed({ by: name }, wide))); return pages.model(env) }
   const inputs = cid => read.inputs(cid).catch(() => [])
   if (read.isName(q)) {
     const [p, f] = await Promise.allSettled([wide || data.names[q] ? load(q, wide) : Promise.reject(), feed({ by: q }, wide)])
