@@ -1,6 +1,6 @@
 # Ethotype on the web
 
-The page and the proof explorer of [Ethotype](https://www.npmjs.com/package/ethotype), an open protocol for contracts with proven behaviour. Static files and no build.
+The page and the proof explorer of [Ethotype](https://www.npmjs.com/package/ethotype), an open protocol that puts rules and proofs in the place of allowlists. Static files and no build.
 
 ```sh
 git clone https://github.com/ethotype/web && cd web
