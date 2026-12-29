@@ -167,7 +167,7 @@ const weigh = models => Promise.all(Object.entries(models).filter(([cid, m]) => 
   try { if (!read.cbor(await read.block(cid)).parts?.length) bare.add(cid) } catch {}
 }))
 const where = (cid, m) => Object.keys(m.chains).map(c => PLACES[c] || c).join(', ') || (bare.has(cid) ? 'The code alone' : 'No place named')
-const since = (cid, m) => bare.has(cid) ? 'holds wherever the code runs' : Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
+const since = (cid, m) => bare.has(cid) ? 'no machine behind it' : Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
 /** What the publishers that this page has read say about a model. Each one speaks for itself, so each word comes with its name. */
 const said = cid => [...publishers].filter(([name]) => read.isName(name))
   .flatMap(([name, p]) => (p.models || []).filter(m => m.cid === cid).map(m => ({ ...m, by: name }))).sort((a, b) => a.by < b.by ? -1 : 1)
@@ -223,7 +223,7 @@ const pages = {
   model(cid, m) {
     const rules = Object.keys(known.rules).filter(r => known.rules[r].model === cid && !known.rules[r].replaced)
     return [h('h1', {}, placed(m) ? 'An environment for ' + where(cid, m) : bare.has(cid) ? 'The code alone' : 'An environment'),
-      h('p', { class: 'text' }, bare.has(cid) ? 'These rules read only the bytes of the code. They need no description of a machine, so they hold wherever the code runs.'
+      h('p', { class: 'text' }, bare.has(cid) ? 'These rules read the bytes of the code themselves. No description of a machine stands behind them.'
         : 'The exact description of the machine that a rule is written for. A proof holds for this machine.'),
       said(cid).length ? [h('h2', {}, 'What publishers call it'), h('ol', { class: 'feed' }, said(cid).map(s => h('li', { class: 'entry' },
         h('div', {}, who(s.by)), h('div', {}, h('b', {}, s.name), s.summary ? h('small', {}, s.summary) : null, s.details ? h('small', {}, s.details) : null), h('div', {}))))] : null,
