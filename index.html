@@ -120,18 +120,19 @@ Value:  ipfs://bafyrei…</pre></div>
 <main id="page-protocol" hidden>
   <section class="band look">
     <h1>From a name to a proof</h1>
-    <p class="lead">Every step names the next by its hash, so it does not matter who sends it. The <a href="https://github.com/ethotype/protocol">definition</a> is a program in Lean, with diagrams and test files.</p>
+    <p class="lead">Every step names the next by its hash, so it does not matter who sends it.</p>
     <p id="which"></p>
   </section>
   <section class="band"><ol id="chain"></ol></section>
   <section class="band night">
-    <h2>Build your own explorer</h2>
-    <p>This one asks public <a href="https://github.com/ethotype/indexer">indexes</a> what is new, and anyone can run one. Your browser reads the rest, with <a href="read.js">read.js</a> and <a href="document.js">document.js</a>, two files without dependencies.</p>
-    <div class="trio">
-      <div><h3>Your ENS name</h3><pre>Key:    eth.ethotype
-Value:  ipfs://DOCUMENT</pre></div>
-      <div><h3>Your domain</h3><pre>_dnslink.etho.example.org
-TXT  dnslink=/ipfs/DOCUMENT</pre></div>
+    <h2>Build on it</h2>
+    <div class="trio from">
+      <div><h3>The definition</h3><p>The format is a program in Lean, with diagrams and test files. A new implementation checks itself against them.</p>
+        <a href="https://github.com/ethotype/protocol">ethotype/protocol</a></div>
+      <div><h3>The tool</h3><p>The command line program reads, checks and publishes. Call it from your software, or read how it does each step.</p>
+        <a href="https://github.com/ethotype/cli">ethotype/cli</a></div>
+      <div><h3>The index</h3><p>An index tells you what is new, and anyone can run one. In a browser, <a href="read.js">read.js</a> and <a href="document.js">document.js</a> read the rest.</p>
+        <a href="https://github.com/ethotype/indexer">ethotype/indexer</a></div>
     </div>
   </section>
 </main>

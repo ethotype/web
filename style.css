@@ -49,6 +49,7 @@ nav a:hover,nav a[aria-current]{border-color:var(--blue)}
 .trio>div{container-type:inline-size}
 .night pre{color:#aab2e6;font-size:min(13.5px,100cqw/26.6)}.night pre b{color:#fff;font-weight:500}.night pre i{font-style:normal;font-weight:700;color:#5fe0a8}
 .night h3{font-weight:600}
+.from p{margin-bottom:14px;color:#c5cbf2;max-width:32em}.from div>a{font:500 13.5px Mono,ui-monospace,monospace}
 .parts svg{width:64px;height:68px;margin-bottom:16px;fill:light-dark(#d9dcee,#2a3164)}.parts .on{fill:var(--blue)}
 .parts p{color:var(--soft);max-width:32em}
 .why svg{width:100%;max-width:311px;display:block;margin-bottom:18px;fill:light-dark(#d9dcee,#2a3164)}.why .on{fill:var(--blue)}
