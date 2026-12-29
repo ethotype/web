@@ -51,7 +51,7 @@ nav a:hover,nav a[aria-current]{border-color:var(--blue)}
 .night h3{font-weight:600}
 .from p{margin-bottom:14px;color:#c5cbf2;max-width:32em}.from div>a{font:500 13.5px Mono,ui-monospace,monospace}
 .parts svg{width:64px;height:68px;margin-bottom:16px;fill:light-dark(#d9dcee,#2a3164)}.parts .on{fill:var(--blue)}
-.parts p{color:var(--soft);max-width:32em}
+.parts p{color:var(--soft);max-width:32em}.parts a{display:inline-block;margin-top:12px;font-weight:600}
 .why svg{width:100%;max-width:311px;display:block;margin-bottom:18px;fill:light-dark(#d9dcee,#2a3164)}.why .on{fill:var(--blue)}
 .why .ln{fill:none;stroke:light-dark(#b7bde2,#424b8c);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.why .by{fill:var(--bg);opacity:.6}
 .why text{fill:var(--soft);font-size:13px}.why .ok{fill:var(--bg);font:700 16px Mono,ui-monospace,monospace;letter-spacing:.04em}.why p{color:var(--soft);max-width:32em}
