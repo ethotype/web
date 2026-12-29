@@ -1,4 +1,4 @@
-// The document of a publisher: one DAG-CBOR block with all lists. github.com/ethotype/format defines it. Reads it strictly and writes it.
+// The document of a publisher: one DAG-CBOR block with all lists. github.com/ethotype/protocol defines it. Reads it strictly and writes it.
 
 export const LIMIT = 1 << 20, ROWS = 8192, PAGES = 16, SAME = 4
 const RAW = 0x55, DAG = 0x71
