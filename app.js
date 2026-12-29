@@ -73,7 +73,9 @@ async function feed(ask, wide) {
     for (const [cid, m] of Object.entries(f.models || {})) {
       const old = models[cid] || { rules: 0, by: [], chains: {} }, chains = { ...old.chains }
       for (const [chain, starts] of Object.entries(m.chains)) chains[chain] = [...new Set([...chains[chain] || [], ...starts])].sort((a, b) => a - b)
-      models[cid] = { rules: Math.max(old.rules, m.rules), by: [...new Set([...old.by, ...m.by])].sort(), chains }
+      // What a publisher says about a model: the first answer that has its words counts, and this page's own reading comes first
+      const said = old.said || m.said ? [...old.said || [], ...(Array.isArray(m.said) ? m.said : []).filter(s => !(old.said || []).some(o => o.by === s.by))] : null
+      models[cid] = { rules: Math.max(old.rules, m.rules), by: [...new Set([...old.by, ...m.by])].sort(), chains, ...(said ? { said } : {}) }
     }
     for (const w of f.writers) { const old = writers.get(w.name); writers.set(w.name, old ? { ...w, rules: Math.max(w.rules, old.rules), proofs: Math.max(w.proofs, old.proofs) } : w) }
   }
@@ -169,8 +171,14 @@ const weigh = models => Promise.all(Object.entries(models).filter(([cid, m]) => 
 const where = (cid, m) => Object.keys(m.chains).map(c => PLACES[c] || c).join(', ') || (bare.has(cid) ? 'The code alone' : 'No place named')
 const since = (cid, m) => bare.has(cid) ? 'no machine behind it' : Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
 /** What the publishers that this page has read say about a model. Each one speaks for itself, so each word comes with its name. */
-const said = cid => [...publishers].filter(([name]) => read.isName(name))
-  .flatMap(([name, p]) => (p.models || []).filter(m => m.cid === cid).map(m => ({ ...m, by: name }))).sort((a, b) => a.by < b.by ? -1 : 1)
+const said = cid => {
+  const own = [...publishers].filter(([name]) => read.isName(name)).flatMap(([name, p]) => (p.models || []).filter(m => m.cid === cid).map(m => ({ ...m, by: name })))
+  // An index can pass on the words of publishers that this page has not read. A feed without them leaves it to the documents
+  const line = (x, most) => typeof x === 'string' ? x.slice(0, most) : ''
+  const passed = (known.models[cid]?.said || []).filter(s => s && read.isName(s.by) && line(s.name, 64) && !own.some(o => o.by === s.by))
+    .map(s => ({ cid, by: s.by, name: line(s.name, 64), summary: line(s.summary, 160), gaps: line(s.gaps, 160), details: '' }))
+  return [...own, ...passed].sort((a, b) => a.by < b.by ? -1 : 1)
+}
 const BARE = 'code-alone'   // what every reader calls a model without parts
 /** Every name of a model, with those who use it. */
 const called = cid => { const all = new Map(); for (const s of said(cid)) all.set(s.name, [...all.get(s.name) || [], s.by]); return [...all] }
@@ -288,7 +296,7 @@ const pages = {
 async function answer(q, wide) {
   // The first page of the feed says which models there are, and the page of a publisher names all of its rules
   if (read.isCid(q)) {
-    const m = known.models[q] || (await feed({}, wide)).models[q]
+    const m = (await feed({}, wide)).models[q] || known.models[q]
     if (wide) await weigh(known.models)
     if (m) { await Promise.all(m.by.map(name => feed({ by: name }, wide))); return pages.model(q, m) }
   }

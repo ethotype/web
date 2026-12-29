@@ -1,6 +1,6 @@
 // What people see: the newest proofs, with the name of whoever published each one first.
 
-import { isName } from './read.js'
+import { isName, LIMIT } from './read.js'
 
 const PAGE = 40, EACH = 3, ALL = 200
 const cut = text => text.length > 240 ? text.slice(0, 239) + '…' : text
@@ -15,34 +15,39 @@ export function fair(cids, get) {
     .filter(cid => { const o = owner(get(cid).by), n = (count.get(o) || 0) + 1; count.set(o, n); return n <= EACH }).slice(0, PAGE)
 }
 
-// A rule counts once, even when several publishers list it. A chain may be named
-// in another document, so collect version starts after finding the models in use.
+// A rule counts once, even when several publishers list it. Anyone with a name
+// can describe a model, including publishers without a rule of their own.
 function environments(publishers, rules) {
   const named = [...publishers].filter(([name, p]) => !p.indexer && !p.unnamed && isName(name))
   const models = new Map()
   for (const [name, p] of named) for (const { cid, model } of p.rules) {
     const r = rules.get(cid)
     if (!model || r?.model !== model || r.replaced) continue
-    if (!models.has(model)) models.set(model, { rules: new Set(), by: new Set(), chains: new Map() })
+    if (!models.has(model)) models.set(model, { rules: new Set(), by: new Set(), chains: new Map(), said: [] })
     const m = models.get(model)
     m.rules.add(cid)
     m.by.add(name)
   }
-  for (const [, p] of named) for (const { chain, from, model } of p.places || []) {
-    const m = models.get(model)
-    if (!m) continue
-    if (!m.chains.has(chain)) m.chains.set(chain, new Set())
-    m.chains.get(chain).add(from)
+  for (const [by, p] of named.sort(([a], [b]) => a < b ? -1 : 1)) {
+    for (const { chain, from, model } of p.places || []) {
+      const m = models.get(model)
+      if (!m) continue
+      if (!m.chains.has(chain)) m.chains.set(chain, new Set())
+      m.chains.get(chain).add(from)
+    }
+    for (const { cid, name, summary = '', gaps = '' } of p.models || []) {
+      models.get(cid)?.said.push({ by, name, summary, gaps })
+    }
   }
   const sorted = [...models].sort(([a, x], [b, y]) => y.rules.size - x.rules.size || (a < b ? -1 : 1))
   return new Map(sorted.map(([cid, m]) => [cid, {
-    rules: m.rules.size, by: [...m.by].sort(),
+    rules: m.rules.size, by: [...m.by].sort(), said: m.said,
     chains: Object.fromEntries([...m.chains.keys()].sort().map(chain => [chain, [...m.chains.get(chain)].sort((a, b) => a - b)]))
   }]))
 }
 
 /**
- * publishers: name -> { rules, replaced, places, proofs, indexer, unnamed }, seen: what is known about each proof, rule and contract.
+ * publishers: name -> { rules, replaced, places, models, proofs, indexer, unnamed }, seen: what is known about each proof, rule and contract.
  * home: what the protocol itself has replaced.
  * There is one row for each rule and contract. A copy or a second version does not get to the top again.
  */
@@ -111,17 +116,33 @@ export function page({ proofs, rules, writers, models }, contracts, ask) {
   const theirs = ask.by ? [...rules.keys()].filter(cid => rules.get(cid).by === ask.by && !old(cid)).slice(0, ALL) : []
   // The first page lists rules too, with or without a proof
   const shown = front && !ask.by ? fair([...rules.keys()].filter(cid => has(rules.get(cid).label, rules.get(cid).summary, rules.get(cid).by)), cid => rules.get(cid)) : []
-  const first = []
-  if (front && !ask.by && !words.length && !skip) for (const entry of models) {
-    first.push(entry)
-    if (first.length === PAGE) break
-  }
   const named = new Set([...part.map(x => x.rule), ...open.map(([cid]) => cid), ...shown, ...theirs, ...ask.rule ? [ask.rule] : []])
-  return {
+  const answer = {
     total: found.length, next: skip + PAGE < found.length ? skip + PAGE : null, proofs: part, open: open.map(([cid]) => cid), shown,
-    models: Object.fromEntries(first),
+    models: {},
     rules: Object.fromEntries([...named].filter(c => rules.has(c)).map(c => [c, rules.get(c)])),
     contracts: Object.fromEntries([...new Set([...part.map(x => x.contract), ...ask.contract ? [ask.contract] : []])].filter(h => contracts[h]).map(h => [h, contracts[h]])),
     writers: front ? writers.filter(w => (!ask.by || w.name === ask.by) && has(w.name)).slice(0, PAGE) : []
   }
+  if (front && !ask.by && !words.length && !skip) {
+    // Keep a publisher's warning with its attribution. If the full list cannot
+    // fit, leave it to the documents rather than showing only some publishers.
+    const bytes = x => new TextEncoder().encode(JSON.stringify(x)).length
+    let room = LIMIT - bytes(answer), count = 0
+    for (const [cid, model] of models) {
+      let entry = model
+      const key = bytes(cid) + 1 + (count ? 1 : 0)
+      let size = key + bytes(entry)
+      if (size > room) {
+        const { said, ...short } = model
+        entry = short
+        size = key + bytes(entry)
+      }
+      if (size > room) break
+      answer.models[cid] = entry
+      room -= size
+      if (++count === PAGE) break
+    }
+  }
+  return answer
 }
