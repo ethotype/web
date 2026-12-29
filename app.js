@@ -261,12 +261,12 @@ function chain(name) {
 
 let turn = 0
 async function show() {
-  const q = decodeURIComponent(location.hash.slice(1)).trim(), at = !q || q === 'home' ? 'home' : q === 'formats' ? 'formats' : 'explore', mine = ++turn
-  for (const id of ['home', 'explore', 'formats']) $('page-' + id).hidden = id !== at
+  const q = decodeURIComponent(location.hash.slice(1)).trim(), at = !q || q === 'home' ? 'home' : q === 'protocol' || q === 'formats' ? 'protocol' : 'explore', mine = ++turn
+  for (const id of ['home', 'explore', 'protocol']) $('page-' + id).hidden = id !== at
   for (const a of document.querySelectorAll('nav a')) a.toggleAttribute('aria-current', a.hash === '#' + at)
   scrollTo(0, 0)
   await ready
-  if (mine !== turn || at === 'formats') return
+  if (mine !== turn || at === 'protocol') return
   if (at === 'home') return
   const ask = q === 'explore' ? '' : /^(0x|baf)/i.test(q) || read.isName(q.toLowerCase()) ? q.toLowerCase() : q
   if (document.activeElement !== $('q')) $('q').value = ask
