@@ -132,30 +132,46 @@ const question = cid => known.rules[cid]?.summary || known.rules[cid]?.label || 
 // What a command can use. The name of an old rule leads to the new one, so only its ID still means the old one
 const label = cid => { const r = known.rules[cid]; return r?.label && !r.replaced && read.isName(r.by) ? r.by + '/' + r.label : cid }
 const titled = cid => { const r = known.rules[cid]; return r?.label ? (read.isName(r.by) ? r.by + '/' : '') + r.label + (!r.replaced ? '' : r.replaced.kind === 'wrong' ? ', withdrawn' : ', older version') : cid }
+// The sign of each kind is its layer of the mark: a rule on top, a proof in the middle, the code at the bottom.
+// An environment is the box that they are in.
+const LAYERS = ['M1 10 18 1l17 9-17 9z', 'm1 19 5.6-3 11.4 6 11.4-6 5.6 3-17 9z', 'm1 28 5.6-3 11.4 6 11.4-6 5.6 3-17 9z']
+function sign(kind) {
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg')
+  const add = (d, name) => { const path = document.createElementNS(ns, 'path'); path.setAttribute('d', d); if (name) path.setAttribute('class', name); svg.append(path) }
+  svg.setAttribute('viewBox', '0 0 36 38')
+  if (kind === 'env') { add('M1 10 18 1l17 9v18l-17 9-17-9z', 'box'); add('m1 10 17 9 17-9M18 19v18', 'box') }
+  else LAYERS.forEach((d, i) => add(d, i === ['rule', 'proof', 'code'].indexOf(kind) ? 'on' : ''))
+  return h('span', { class: 'sign ' + kind, 'aria-hidden': 'true' }, svg)
+}
+/** The heading of a list, and the line over the title of a page: the sign and the word for the kind. */
+const kind = (tag, which, word) => h(tag, { class: 'kind' }, sign(which), word)
 const who = name => h('a', { class: 'who', href: '#' + name }, mark(name), h('span', {}, read.isName(name) ? name : 'Without a name'))
 
-/** One proof. A page about a writer, a rule or a contract leaves out what its title says already. */
-const row = (x, without = '') => h('li', { class: 'entry' + (without ? ' two' : '') },
-  without === 'who' ? null : h('div', {}, who(x.by), h('small', {}, ago(x))),
-  without === 'rule' ? null : h('div', {}, h('a', { class: 'q', href: '#' + x.rule }, question(x.rule)), h('small', { class: 'id' }, titled(x.rule))),
-  h('div', { class: 'what' }, h('a', { href: '#' + (without === 'contract' ? x.cid : x.contract) }, without === 'contract' ? 'The proof' : title(x.contract)),
-    h('small', {}, h('a', { href: '#' + x.cid }, says(x)), without === 'who' ? ' · ' + ago(x) : ''),
-    x.more && read.isName(x.by) ? h('small', {}, h('a', { href: '#' + x.by }, 'More by ' + x.by)) : null))
-const rows = (list, without) => list.length ? h('ol', { class: 'feed' }, list.map(x => row(x, without))) : h('p', { class: 'none' }, 'No proof yet')
-const rule = cid => h('li', { class: 'entry two' }, h('div', {}, h('a', { class: 'q', href: '#' + cid }, question(cid)), h('small', { class: 'id' }, titled(cid))),
-  h('div', { class: 'what' }, known.rules[cid].proofs ? plural(known.rules[cid].proofs, 'proof') : h('a', { href: '#' + cid }, 'Prove it')))
-/** One rule on the first page. An owner with more rules than fit has a link to them in its last row. */
-const ruled = (cid, rest) => { const r = known.rules[cid]; return h('li', { class: 'entry' },
-  h('div', {}, who(r.by)),
-  h('div', {}, h('a', { class: 'q', href: '#' + cid }, question(cid)), h('small', { class: 'id' }, titled(cid))),
-  h('div', { class: 'what' }, h('a', { href: '#' + cid }, r.proofs ? plural(r.proofs, 'proof') : 'Prove it'),
-    rest ? h('small', {}, h('a', { href: '#' + rest }, 'More by ' + rest)) : null)) }
+/** What a proof says, as its mark. One that no index has checked is only a claim. */
+const tone = x => 'pill ' + (!x.checked ? 'claim' : x.claim[0] === 'I' ? 'dep' : x.claim.toLowerCase())
+const verdict = x => h('a', { class: tone(x), href: '#' + x.cid }, says(x))
+/** One proof in one line. A page about a writer, a rule or a contract leaves out what its title says already. */
+const row = (x, without = '') => h('li', { class: 'proved' },
+  verdict(x),
+  without === 'contract' ? null : h('a', { class: 'q', href: '#' + x.contract }, title(x.contract)),
+  without === 'rule' ? null : h('a', { class: 'id', href: '#' + x.rule, title: question(x.rule) }, known.rules[x.rule]?.label || short(x.rule)),
+  without === 'who' ? null : who(x.by),
+  h('small', {}, ago(x)))
+/** Who has more than the list shows */
+const rest = names => names.length ? h('p', { class: 'more' }, 'More by ', names.flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)])) : null
+const rows = (list, without) => list.length ? [h('ol', { class: 'proofs' + (without ? ' less' : '') }, list.map(x => row(x, without))), rest([...new Set(list.filter(x => x.more && read.isName(x.by)).map(x => x.by))])]
+  : h('p', { class: 'none' }, 'No proof yet')
+/** One rule as a card: its name, its question, and how many proofs it has. */
+const rule = (cid, by = true) => { const r = known.rules[cid] || {}; return h('li', { class: 'card rule' },
+  h('a', { class: 'name', href: '#' + cid }, sign('rule'), h('span', {}, (r.label || short(cid)) + (!r.replaced ? '' : r.replaced.kind === 'wrong' ? ', withdrawn' : ', older version'))),
+  r.summary ? h('p', { class: 'q' }, r.summary) : null,
+  h('div', { class: 'foot' }, by && r.by ? who(r.by) : h('span', {}), h('a', { class: 'pill' + (r.proofs ? ' pass' : ''), href: '#' + cid }, r.proofs ? plural(r.proofs, 'proof') : 'Prove it'))) }
 const listing = f => {
   const here = new Map(), by = cid => known.rules[cid].by
   for (const cid of f.shown) here.set(by(cid), (here.get(by(cid)) || 0) + 1)
   // The name that has rules which are not in the list, for each owner
-  const rest = new Map(f.writers.filter(w => read.isName(w.name) && w.rules > (here.get(w.name) || 0)).map(w => [owner(w.name), w.name]))
-  return h('ol', { class: 'feed' }, f.shown.map((cid, i) => ruled(cid, f.shown.findLastIndex(c => owner(by(c)) === owner(by(cid))) === i && rest.get(owner(by(cid))))))
+  const more = new Map(f.writers.filter(w => read.isName(w.name) && w.rules > (here.get(w.name) || 0)).map(w => [owner(w.name), w.name]))
+  return [h('ol', { class: 'cards' }, f.shown.map(cid => rule(cid))), rest([...new Set(f.shown.map(cid => more.get(owner(by(cid)))).filter(Boolean))])]
 }
 // ---- Environments: the models that rules are written for, and the chains that publishers say they describe ----
 
@@ -168,7 +184,7 @@ const bare = new Set()
 const weigh = models => Promise.all(Object.entries(models).filter(([cid, m]) => !placed(m) && !bare.has(cid)).map(async ([cid]) => {
   try { if (!read.cbor(await read.block(cid)).parts?.length) bare.add(cid) } catch {}
 }))
-const where = (cid, m) => Object.keys(m.chains).map(c => PLACES[c] || c).join(', ') || (bare.has(cid) ? 'The code alone' : 'No place named')
+const where = (cid, m) => Object.keys(m.chains).map(c => PLACES[c] || c).join(', ') || (bare.has(cid) ? 'The code alone' : 'An environment')
 const since = (cid, m) => bare.has(cid) ? 'no machine behind it' : Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
 /** What the publishers that this page has read say about a model. Each one speaks for itself, so each word comes with its name. */
 const said = cid => {
@@ -190,12 +206,11 @@ const written = (cid, m) => {
 const ordered = models => Object.entries(models).sort(([a, x], [b, y]) => y.rules - x.rules || (a < b ? -1 : 1))
 const model = ([cid, m]) => {
   const names = called(cid), gaps = said(cid).filter(s => s.gaps).length
-  return h('li', { class: 'entry' },
-    h('div', {}, h('a', { class: 'q', href: '#' + cid }, where(cid, m)), h('small', {}, since(cid, m))),
-    // One name needs no author here. Several are the words of several, so each one says whose it is
-    h('div', {}, names.length ? names.map(([name, by]) => name + (names.length > 1 ? ` (${by.join(', ')})` : '')).join(', ') : written(cid, m),
-      h('small', {}, names.length ? written(cid, m) : 'Used by ' + m.by.join(', '))),
-    h('div', { class: 'what' }, h('a', { href: '#' + cid }, plural(m.rules, 'rule')), gaps ? h('small', {}, h('a', { href: '#' + cid }, plural(gaps, 'gap') + ' stated')) : null))
+  return h('li', { class: 'card env' },
+    h('a', { class: 'name', href: '#' + cid }, sign('env'), h('span', {}, where(cid, m))),
+    h('p', { class: 'q' }, since(cid, m)),
+    names.length ? h('p', { class: 'id' }, names.map(([name]) => name).join(' · ')) : null,
+    h('div', { class: 'foot' }, h('span', {}, plural(m.rules, 'rule')), gaps ? h('span', {}, plural(gaps, 'gap') + ' stated') : null))
 }
 const OWN = 'https://github.com/ethotype/cli/blob/main/docs/authoring.md#bring-your-own-definitions'
 
@@ -203,7 +218,7 @@ const more = (ask, f) => {
   if (!f.next) return null
   const button = h('button', { class: 'tag', onclick: async () => {
     button.disabled = true
-    const g = await feed({ ...ask, skip: f.next }, true), list = button.previousElementSibling
+    const g = await feed({ ...ask, skip: f.next }, true), list = button.parentElement.querySelector('.proofs:has(~ .tag)') || button.previousElementSibling
     list.append(...g.proofs.map(x => row(x, ask.by ? 'who' : ask.rule ? 'rule' : ask.contract ? 'contract' : '')))
     f = g; button.disabled = false; button.hidden = !g.next
   } }, 'Show more')
@@ -222,22 +237,22 @@ const pages = {
   all(f, ask) {
     if (ask.q && !f.proofs.length && !f.shown.length && !f.writers.length) throw Error(`Nothing has “${ask.q}” in it`)
     return [
-      f.shown.length ? [h('h2', {}, 'Rules'), listing(f)] : null,
-      Object.keys(f.models).length ? [h('h2', {}, 'Environments'), h('ol', { class: 'feed' }, ordered(f.models).slice(0, 12).map(model)), h('p', { class: 'after' }, h('a', { href: OWN }, 'Bring your own environment'))] : null,
-      f.proofs.length ? [h('h2', {}, ask.q ? 'Proofs' : 'New proofs'), rows(f.proofs), more(ask, f)] : null,
+      f.shown.length ? [kind('h2', 'rule', 'Rules'), listing(f)] : null,
+      Object.keys(f.models).length ? [kind('h2', 'env', 'Environments'), h('ol', { class: 'cards' }, ordered(f.models).slice(0, 12).map(model)), h('p', { class: 'more' }, h('a', { href: OWN }, 'Bring your own environment'))] : null,
+      f.proofs.length ? [kind('h2', 'proof', ask.q ? 'Proofs' : 'New proofs'), rows(f.proofs), more(ask, f)] : null,
       f.writers.length ? [h('h2', {}, 'Publishers'), h('ul', { class: 'writers' }, f.writers.map(w => h('li', {}, who(w.name), h('small', {}, counts(w)))))] : null
     ].flat()
   },
   model(cid, m) {
     const rules = Object.keys(known.rules).filter(r => known.rules[r].model === cid && !known.rules[r].replaced)
-    return [h('h1', {}, placed(m) ? 'An environment for ' + where(cid, m) : bare.has(cid) ? 'The code alone' : 'An environment'),
+    return [kind('p', 'env', 'Environment'), h('h1', {}, placed(m) ? 'An environment for ' + where(cid, m) : bare.has(cid) ? 'The code alone' : 'An environment'),
       h('p', { class: 'text' }, bare.has(cid) ? 'These rules read the bytes of the code themselves. No description of a machine stands behind them.'
         : 'The exact description of the machine that a rule is written for. A proof holds for this machine.'),
       said(cid).length ? [h('h2', {}, 'What publishers call it'), h('ol', { class: 'feed' }, said(cid).map(s => h('li', { class: 'entry' },
         h('div', {}, who(s.by)), h('div', {}, h('b', {}, s.name), s.summary ? h('small', {}, s.summary) : null, s.details ? h('small', {}, s.details) : null), h('div', {}))))] : null,
       said(cid).some(s => s.gaps) ? [h('h2', {}, 'What it leaves out'), h('ol', { class: 'feed' }, said(cid).filter(s => s.gaps).map(s => h('li', { class: 'entry' },
         h('div', {}, who(s.by)), h('div', {}, s.gaps), h('div', {})))), h('p', { class: 'text' }, 'Every gap that a publisher states is here, with who said it.')] : null,
-      rules.length ? [h('h2', {}, 'Rules written for it'), h('ol', { class: 'feed' }, rules.map(rule))] : null,
+      rules.length ? [kind('h2', 'rule', 'Rules written for it'), h('ol', { class: 'cards' }, rules.map(cid => rule(cid)))] : null,
       h('h2', {}, 'Write a rule for it'), run('model = "' + cid + '"'), h('p', { class: 'text' }, 'This line goes into the ethotype.toml of your rules. ', h('a', { href: OWN.replace(/#.*/, '#use-a-model-that-somebody-has-published') }, 'How to write a rule')),
       facts([['Name', bare.has(cid) ? BARE : ''], ['Describes', placed(m) ? h('span', {}, where(cid, m) + ', ' + since(cid, m)) : ''], ['Used by', h('span', {}, ...m.by.flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)]))], ['ID', cid]])].flat(2)
   },
@@ -255,15 +270,15 @@ const pages = {
     } }, 'List this name')) : null
     return [h('h1', { class: 'name' }, mark(name), at ? name : 'Published without a name'), button,
       h('p', { class: 'text none' }, counts({ proofs: Math.max(list.length, f.writers[0]?.proofs || 0), rules: rules.length })),
-      list.length ? [h('h2', {}, 'Proofs'), rows(list, 'who'), more({ by: name }, f)] : null,
-      rules.length ? [h('h2', {}, 'Rules'), h('ol', { class: 'feed' }, rules.map(rule)), run('ethotype list ' + name)] : null,
+      rules.length ? [kind('h2', 'rule', 'Rules'), h('ol', { class: 'cards' }, rules.map(cid => rule(cid, false))), run('ethotype list ' + name)] : null,
+      list.length ? [kind('h2', 'proof', 'Proofs'), rows(list, 'who'), more({ by: name }, f)] : null,
       p ? facts([['Document', p.root]]) : null].flat()
   },
   rule(cid, f, inputs) {
     const r = known.rules[cid], gone = r?.replaced, next = gone?.by && h('p', {}, h('a', { class: 'btn', href: '#' + gone.by }, 'Go to the new version'))
-    return [h('h1', {}, question(cid)), h('p', { class: 'by' }, r ? [who(r.by), h('span', { class: 'id' }, titled(cid))] : h('span', { class: 'id' }, cid)),
+    return [kind('p', 'rule', 'Rule'), h('h1', {}, question(cid)), h('p', { class: 'by' }, r ? [who(r.by), h('span', { class: 'id' }, titled(cid))] : h('span', { class: 'id' }, cid)),
       gone ? h('div', { class: 'gone' }, h('p', {}, h('b', {}, gone.kind === 'wrong' ? 'This rule is withdrawn. ' : 'There is a newer version of this rule. '), gone.reason), next) : null,
-      f.proofs.length || !gone ? [h('h2', {}, 'Proven for'), rows(f.proofs, 'rule'), more({ rule: cid }, f)] : null,
+      f.proofs.length || !gone ? [kind('h2', 'proof', 'Proven for'), rows(f.proofs, 'rule'), more({ rule: cid }, f)] : null,
       gone ? null : [h('h2', {}, 'Prove it for your contract'), run('ethotype init ' + label(cid))],
       gone?.kind === 'wrong' ? null : [h('h2', {}, 'Check a contract'), run(command(cid, inputs))],
       r?.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
@@ -276,18 +291,18 @@ const pages = {
   },
   proof(x, inputs) {
     const at = known.contracts[x.contract]?.address, live = x.claim[0] === 'I', needs = inputs.filter(i => i.startsWith('wallet:')).map(i => i.slice(7))
-    return [h('h1', {}, h('a', { href: '#' + x.contract, style: 'color:inherit' }, title(x.contract))),
-      h('p', { class: 'text' }, h('a', { href: '#' + x.rule }, question(x.rule))),
-      x.by ? h('p', { class: 'by' }, who(x.by), h('small', {}, ago(x))) : null,
+    return [kind('p', 'proof', 'Proof'), h('h1', {}, h('a', { href: '#' + x.contract, style: 'color:inherit' }, title(x.contract))),
+      h('p', { class: 'by' }, h('span', { class: tone(x) }, says(x)), x.by ? who(x.by) : null, h('small', {}, ago(x))),
+      h('p', { class: 'ruled' }, h('a', { class: 'id', href: '#' + x.rule }, sign('rule'), h('span', {}, known.rules[x.rule]?.label || short(x.rule))), h('span', {}, question(x.rule))),
       live ? h('p', { class: 'text' }, `You name the ${needs.join(' and the ') || 'values'}, and the check decides with this one proof.`) : null,
       h('h2', {}, 'Check it'), run(command(x.rule, inputs, at || (live ? '0x…' : 'runtime.hex'))),
-      facts([['Result', says(x)], ['Checked', x.checks?.length ? 'by ' + x.checks.join(', ') : data.checked[x.cid] && 'with ethotype on ' + data.day],
+      facts([['Checked', x.checks?.length ? 'by ' + x.checks.join(', ') : data.checked[x.cid] && 'with ethotype on ' + data.day],
         ['Proof', x.cid], ['Contract', bytes(x.size) + ', SHA-256 ' + x.contract], ['Address', at]])]
   },
   contract(hash, address, f) {
     const at = address || known.contracts[hash]?.address
-    return [h('h1', {}, known.contracts[hash]?.name || 'Contract ' + short(address || hash)), facts([['Address', at], ['Code', 'SHA-256 ' + hash]]),
-      h('h2', {}, 'Proofs'), rows(f.proofs, 'contract'), more({ contract: hash }, f),
+    return [kind('p', 'code', 'Code'), h('h1', {}, known.contracts[hash]?.name || 'Contract ' + short(address || hash)), facts([['Address', at], ['Code', 'SHA-256 ' + hash]]),
+      kind('h2', 'proof', 'Proofs'), rows(f.proofs, 'contract'), more({ contract: hash }, f),
       h('h2', {}, 'Prove a rule for it'), run('ethotype init ' + (Object.entries(known.rules).filter(([, r]) => read.isName(r.by) && !r.replaced).map(([cid]) => label(cid))[0] || 'DOMAIN/RULE'))]
   }
 }

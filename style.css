@@ -81,6 +81,32 @@ input{flex:1;font:16px Mono,monospace;color:var(--ink);background:var(--bg);bord
 .night #said{margin:18px 0 0;min-height:1.5em}
 @media(max-width:760px){.entry,.entry.two{grid-template-columns:minmax(0,1fr)}.fields{grid-template-columns:minmax(0,1fr)}}
 .none{color:var(--soft)}
+.sign{flex:none;display:inline-block;width:20px}.sign svg{display:block;width:100%}.sign path{fill:light-dark(#d9dcee,#2a3164)}
+.sign.rule .on{fill:var(--blue)}.sign.proof .on{fill:light-dark(#a7c02a,#e4ff57)}.sign.code .on{fill:var(--ink)}
+.sign .box{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linejoin:round}
+.kind{display:flex;align-items:center;gap:10px}h2.kind .sign{width:24px}
+p.kind{font-size:14px;font-weight:650;letter-spacing:.08em;text-transform:uppercase;color:var(--soft);gap:8px}p.kind .sign{width:17px}#out p.kind+h1{margin-top:10px}
+.cards{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:18px}
+.card{display:flex;flex-direction:column;gap:10px;min-width:0;border:1px solid var(--line);border-radius:14px;padding:18px 20px 16px}
+.card .name{display:flex;align-items:center;gap:9px;text-decoration:none;overflow-wrap:anywhere}.card .name:hover span{text-decoration:underline;text-underline-offset:3px}
+.card .q{font-size:16px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.card .foot{margin-top:auto;padding-top:6px;display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:15px}
+.card .who{font-size:15px;font-weight:600}.card .mark{width:20px}
+.card.rule{border-top:3px solid var(--blue)}.card.rule .name{font:600 14px Mono,ui-monospace,monospace;color:var(--blue)}
+.card.env{background:light-dark(var(--night),#182058);border-color:light-dark(var(--night),#2f3a86);color:#b9c0ea}
+.card.env .name{color:#fff;font-size:21px;font-weight:720;letter-spacing:-.02em}.card.env .sign{width:24px;color:var(--lime)}
+.card.env .q{font-size:15px;font-weight:400;color:#b9c0ea}.card.env .id{color:var(--lime)}.card.env .foot{justify-content:flex-start;gap:18px}.card.env .foot span:first-child{color:#fff;font-weight:600}
+.pill{display:inline-block;justify-self:start;font:600 13px Mono,ui-monospace,monospace;letter-spacing:.02em;white-space:nowrap;text-decoration:none;color:var(--ink);border:1px solid light-dark(#b7bde2,#424b8c);border-radius:99px;padding:4px 11px}
+.pill.pass{background:var(--lime);border-color:var(--lime);color:#10153a}.pill.fail{border-color:var(--fail);color:var(--fail)}.pill.dep{border-color:var(--dep);color:var(--dep)}.pill.claim{border-style:dashed;color:var(--soft)}
+a.pill:hover{border-color:var(--blue)}
+.by .pill{align-self:center}.ruled+.text{margin-top:14px}.ruled{display:flex;flex-direction:column;gap:6px;max-width:760px;margin-top:18px;font-size:18px;line-height:1.4}.ruled .id{display:inline-flex;align-items:center;gap:8px;align-self:flex-start;font:500 14px Mono,ui-monospace,monospace;color:var(--blue);text-decoration:none}.ruled .id .sign{width:17px}.ruled .id:hover{text-decoration:underline}
+.proofs{list-style:none;margin:0;padding:0}
+.proved{display:grid;grid-template-columns:170px minmax(0,1fr) minmax(0,1.25fr) minmax(0,1.25fr) auto;gap:8px 22px;align-items:center;padding:13px 0;border-top:1px solid var(--line)}
+.less .proved{grid-template-columns:170px minmax(0,1fr) minmax(0,1.25fr) auto}.proved:last-child{border-bottom:1px solid var(--line)}
+.proved .q{overflow-wrap:anywhere}.proved .id{color:var(--blue);text-decoration:none}.proved .id:hover{text-decoration:underline}.proved .who{font-size:15px;font-weight:600}.proved .mark{width:20px}
+.proved small{font-size:14px;color:var(--soft);white-space:nowrap;justify-self:end}
+.more{margin-top:14px;font-size:15px;color:var(--soft)}.more a{color:inherit}.proofs+.tag,.more+.tag{margin-top:20px}
+@media(max-width:760px){.proved,.less .proved{display:flex;flex-wrap:wrap;gap:6px 14px}.proved .q{flex:1 1 55%}.proved small{margin-left:auto}}
 #out h1{font-size:clamp(28px,3.6vw,42px);max-width:24em}#out h1+*{margin-top:12px}
 #out h2{font-size:24px;margin:44px 0 14px}#out>h2:first-child{margin-top:0}#out .btn{margin-top:14px}
 dl{display:grid;grid-template-columns:minmax(7em,auto) minmax(0,1fr);gap:9px 26px;margin-top:24px}dt{color:var(--soft)}dd.id{color:var(--ink)}
