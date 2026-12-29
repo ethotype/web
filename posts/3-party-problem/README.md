@@ -16,7 +16,7 @@ Let's turn that comment into something you can check, one step at a time.
 
 ## Step 1: The platform writes a rule
 
-A comment leaves room for interpretation. A rule doesn't. For Morpho's comment we wrote `quiet-transfer`:
+A comment leaves room for interpretation. A rule doesn't. Morpho isn't involved here, so we wrote one from its public comment, `quiet-transfer`:
 
 > While `transfer` or `transferFrom` runs, the token starts no call and creates no contract.
 
