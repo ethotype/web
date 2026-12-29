@@ -131,14 +131,17 @@ const FIELDS = {
   rules: { name: [name, 1], rule: [link(DAG), 1], model: [link(DAG), 1], summary: [line(160)], fail: [line(160)], details: [line(1200)], names: [link(RAW)] },
   replaced: { old: [v => isId(v) || isProgram(v), 1], by: [link(DAG)], kind: [v => name(v) && v.length < 33, 1], reason: [line(160), 1] },
   places: { chain: [like(/^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/), 1], from: [v => Number.isInteger(v) && v < 253402300800, 1], fork: [like(/^[0-9a-z.-]{1,32}$/)], model: [link(DAG)], reason: [line(160)] },
-  proofs: { rule: [link(DAG), 1], contract: [v => v instanceof Uint8Array && v.length === 32, 1], proof: [link(RAW), 1], library: [link(DAG)], code: [link(RAW)] }
+  proofs: { rule: [link(DAG), 1], contract: [v => v instanceof Uint8Array && v.length === 32, 1], proof: [link(RAW), 1], library: [link(DAG)], code: [link(RAW)] },
+  // What a publisher calls a model and says about it. One row for a model
+  models: { model: [link(DAG), 1], name: [name, 1], summary: [line(160)], gaps: [line(160)], details: [line(1200)] }
 }
 const byText = key => (a, b) => compare(bytes(a[key]), bytes(b[key]))
 const model = row => row.model ? id(row.model) : new Uint8Array()
 export const ORDER = {
   rules: byText('name'), replaced: byText('old'),
   places: (a, b) => byText('chain')(a, b) || a.from - b.from || compare(model(a), model(b)),
-  proofs: (a, b) => compare(id(a.rule), id(b.rule)) || compare(a.contract, b.contract) || compare(id(a.proof), id(b.proof))
+  proofs: (a, b) => compare(id(a.rule), id(b.rule)) || compare(a.contract, b.contract) || compare(id(a.proof), id(b.proof)),
+  models: (a, b) => compare(id(a.model), id(b.model))
 }
 
 const isRow = r => r !== null && typeof r === 'object' && Object.getPrototypeOf(r) === null

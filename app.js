@@ -168,16 +168,27 @@ const weigh = models => Promise.all(Object.entries(models).filter(([cid, m]) => 
 }))
 const where = (cid, m) => Object.keys(m.chains).map(c => PLACES[c] || c).join(', ') || (bare.has(cid) ? 'The code alone' : 'No place named')
 const since = (cid, m) => bare.has(cid) ? 'holds wherever the code runs' : Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
+/** What the publishers that this page has read say about a model. Each one speaks for itself, so each word comes with its name. */
+const said = cid => [...publishers].filter(([name]) => read.isName(name))
+  .flatMap(([name, p]) => (p.models || []).filter(m => m.cid === cid).map(m => ({ ...m, by: name }))).sort((a, b) => a.by < b.by ? -1 : 1)
+const BARE = 'code-alone'   // what every reader calls a model without parts
+/** Every name of a model, with those who use it. */
+const called = cid => { const all = new Map(); for (const s of said(cid)) all.set(s.name, [...all.get(s.name) || [], s.by]); return [...all] }
 /** The names of its rules say what a model is for, as long as it has no name of its own. */
 const written = (cid, m) => {
   const names = Object.values(known.rules).filter(r => r.model === cid && !r.replaced && r.label).map(r => r.label).sort(), rest = m.rules - names.length
   return names.length ? names.join(', ') + (rest > 0 ? ` and ${rest} more` : '') : plural(m.rules, 'rule')
 }
 const ordered = models => Object.entries(models).sort(([a, x], [b, y]) => y.rules - x.rules || (a < b ? -1 : 1))
-const model = ([cid, m]) => h('li', { class: 'entry' },
-  h('div', {}, h('a', { class: 'q', href: '#' + cid }, where(cid, m)), h('small', {}, since(cid, m))),
-  h('div', {}, written(cid, m), h('small', {}, 'Used by ' + m.by.join(', '))),
-  h('div', { class: 'what' }, h('a', { href: '#' + cid }, plural(m.rules, 'rule'))))
+const model = ([cid, m]) => {
+  const names = called(cid), gaps = said(cid).filter(s => s.gaps).length
+  return h('li', { class: 'entry' },
+    h('div', {}, h('a', { class: 'q', href: '#' + cid }, where(cid, m)), h('small', {}, since(cid, m))),
+    // One name needs no author here. Several are the words of several, so each one says whose it is
+    h('div', {}, names.length ? names.map(([name, by]) => name + (names.length > 1 ? ` (${by.join(', ')})` : '')).join(', ') : written(cid, m),
+      h('small', {}, names.length ? written(cid, m) : 'Used by ' + m.by.join(', '))),
+    h('div', { class: 'what' }, h('a', { href: '#' + cid }, plural(m.rules, 'rule')), gaps ? h('small', {}, h('a', { href: '#' + cid }, plural(gaps, 'gap') + ' stated')) : null))
+}
 const OWN = 'https://github.com/ethotype/cli/blob/main/docs/authoring.md#bring-your-own-definitions'
 
 const more = (ask, f) => {
@@ -214,9 +225,13 @@ const pages = {
     return [h('h1', {}, placed(m) ? 'An environment for ' + where(cid, m) : bare.has(cid) ? 'The code alone' : 'An environment'),
       h('p', { class: 'text' }, bare.has(cid) ? 'These rules read only the bytes of the code. They need no description of a machine, so they hold wherever the code runs.'
         : 'The exact description of the machine that a rule is written for. A proof holds for this machine.'),
+      said(cid).length ? [h('h2', {}, 'What publishers call it'), h('ol', { class: 'feed' }, said(cid).map(s => h('li', { class: 'entry' },
+        h('div', {}, who(s.by)), h('div', {}, h('b', {}, s.name), s.summary ? h('small', {}, s.summary) : null, s.details ? h('small', {}, s.details) : null), h('div', {}))))] : null,
+      said(cid).some(s => s.gaps) ? [h('h2', {}, 'What it leaves out'), h('ol', { class: 'feed' }, said(cid).filter(s => s.gaps).map(s => h('li', { class: 'entry' },
+        h('div', {}, who(s.by)), h('div', {}, s.gaps), h('div', {})))), h('p', { class: 'text' }, 'Every gap that a publisher states is here, with who said it.')] : null,
       rules.length ? [h('h2', {}, 'Rules written for it'), h('ol', { class: 'feed' }, rules.map(rule))] : null,
       h('h2', {}, 'Write a rule for it'), run('model = "' + cid + '"'), h('p', { class: 'text' }, 'This line goes into the ethotype.toml of your rules. ', h('a', { href: OWN.replace(/#.*/, '#use-a-model-that-somebody-has-published') }, 'How to write a rule')),
-      facts([['Describes', placed(m) ? h('span', {}, where(cid, m) + ', ' + since(cid, m)) : ''], ['Used by', h('span', {}, ...m.by.flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)]))], ['ID', cid]])].flat(2)
+      facts([['Name', bare.has(cid) ? BARE : ''], ['Describes', placed(m) ? h('span', {}, where(cid, m) + ', ' + since(cid, m)) : ''], ['Used by', h('span', {}, ...m.by.flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)]))], ['ID', cid]])].flat(2)
   },
   name(name, p, f, wide) {
     const at = read.isName(name), list = f.proofs.length ? f.proofs : (p?.proofs || []).map(x => ({ ...x, by: name, seen: Date.now() / 1000, checked: !!data.checked[x.cid] }))
@@ -245,7 +260,11 @@ const pages = {
       gone?.kind === 'wrong' ? null : [h('h2', {}, 'Check a contract'), run(command(cid, inputs))],
       r?.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
       data.lean[cid] ? [h('h2', {}, 'The rule in Lean'), h('div', { class: 'box' }, h('pre', {}, data.lean[cid]))] : null,
-      facts([['Environment', r?.model && h('a', { href: '#' + r.model }, known.models[r.model] && (placed(known.models[r.model]) || bare.has(r.model)) ? where(r.model, known.models[r.model]) : short(r.model))], ['ID', cid]])].flat(2)
+      // A rule shows the words of the document that it came from
+      facts([['Environment', r?.model && h('a', { href: '#' + r.model }, (m => [bare.has(r.model) ? BARE : said(r.model).find(s => s.by === r.by)?.name,
+        m && (placed(m) || bare.has(r.model)) ? where(r.model, m) : ''].filter(Boolean).join(', ') || short(r.model))(known.models[r.model]))],
+        ['Leaves out', r?.model && (all => all.length && h('span', {}, (all.find(s => s.by === r.by) || all[0]).gaps, all.length > 1 ? [' ', h('a', { href: '#' + r.model }, `and ${all.length - 1} more`)] : ''))(said(r.model).filter(s => s.gaps))],
+        ['ID', cid]])].flat(2)
   },
   proof(x, inputs) {
     const at = known.contracts[x.contract]?.address, live = x.claim[0] === 'I', needs = inputs.filter(i => i.startsWith('wallet:')).map(i => i.slice(7))

@@ -184,7 +184,9 @@ export async function whole(name, root, data, most = Infinity) {
   }
   // Which model describes which chain, and since when. A row without a model says that none of them does from then on
   const places = (doc.places || []).map(p => ({ chain: p.chain, from: p.from, model: p.model?.cid || '' }))
-  return { name, root, top: { format: doc.format, checks: doc.checks instanceof Link ? doc.checks.cid : undefined }, rules, replaced, places, proofs, missing }
+  // What this publisher calls a model and says about it. Nobody else has to agree
+  const models = (doc.models || []).map(m => ({ cid: m.model.cid, name: m.name, summary: m.summary || '', gaps: m.gaps || '', details: m.details || '' }))
+  return { name, root, top: { format: doc.format, checks: doc.checks instanceof Link ? doc.checks.cid : undefined }, rules, replaced, places, models, proofs, missing }
 }
 
 /** What a name publishes. An ID stands for a document without a name. */
