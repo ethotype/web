@@ -157,14 +157,26 @@ const listing = f => {
 }
 // ---- Environments: the models that rules are written for, and the chains that publishers say they describe ----
 
-const CHAINS = { 'eip155:1': 'Ethereum' }
+// A place is where code runs: a chain today, and any other machine with a name of its own later
+const PLACES = { 'eip155:1': 'Ethereum' }
 const month = at => new Date(at * 1000).toLocaleDateString('en', { month: 'short', year: 'numeric' })
-const where = m => Object.keys(m.chains).map(c => CHAINS[c] || c).join(', ') || 'No chain named'
-const since = m => Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
+const placed = m => Object.keys(m.chains).length > 0
+// A model without parts describes no machine. Its rules read the code alone
+const bare = new Set()
+const weigh = models => Promise.all(Object.entries(models).filter(([cid, m]) => !placed(m) && !bare.has(cid)).map(async ([cid]) => {
+  try { if (!read.cbor(await read.block(cid)).parts?.length) bare.add(cid) } catch {}
+}))
+const where = (cid, m) => Object.keys(m.chains).map(c => PLACES[c] || c).join(', ') || (bare.has(cid) ? 'The code alone' : 'No place named')
+const since = (cid, m) => bare.has(cid) ? 'holds wherever the code runs' : Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
+/** The names of its rules say what a model is for, as long as it has no name of its own. */
+const written = (cid, m) => {
+  const names = Object.values(known.rules).filter(r => r.model === cid && !r.replaced && r.label).map(r => r.label).sort(), rest = m.rules - names.length
+  return names.length ? names.join(', ') + (rest > 0 ? ` and ${rest} more` : '') : plural(m.rules, 'rule')
+}
 const ordered = models => Object.entries(models).sort(([a, x], [b, y]) => y.rules - x.rules || (a < b ? -1 : 1))
 const model = ([cid, m]) => h('li', { class: 'entry' },
-  h('div', {}, h('a', { class: 'q', href: '#' + cid }, where(m)), h('small', { class: 'id' }, short(cid))),
-  h('div', {}, 'Used by ' + m.by.join(', '), h('small', {}, since(m))),
+  h('div', {}, h('a', { class: 'q', href: '#' + cid }, where(cid, m)), h('small', {}, since(cid, m))),
+  h('div', {}, written(cid, m), h('small', {}, 'Used by ' + m.by.join(', '))),
   h('div', { class: 'what' }, h('a', { href: '#' + cid }, plural(m.rules, 'rule'))))
 const OWN = 'https://github.com/ethotype/cli/blob/main/docs/authoring.md#bring-your-own-definitions'
 
@@ -199,11 +211,12 @@ const pages = {
   },
   model(cid, m) {
     const rules = Object.keys(known.rules).filter(r => known.rules[r].model === cid && !known.rules[r].replaced)
-    return [h('h1', {}, Object.keys(m.chains).length ? 'An environment for ' + where(m) : 'An environment'),
-      h('p', { class: 'text' }, 'The exact description of the machine that a rule is written for. A proof holds for this machine.'),
+    return [h('h1', {}, placed(m) ? 'An environment for ' + where(cid, m) : bare.has(cid) ? 'The code alone' : 'An environment'),
+      h('p', { class: 'text' }, bare.has(cid) ? 'These rules read only the bytes of the code. They need no description of a machine, so they hold wherever the code runs.'
+        : 'The exact description of the machine that a rule is written for. A proof holds for this machine.'),
       rules.length ? [h('h2', {}, 'Rules written for it'), h('ol', { class: 'feed' }, rules.map(rule))] : null,
       h('h2', {}, 'Write a rule for it'), run('model = "' + cid + '"'), h('p', { class: 'text' }, 'This line goes into the ethotype.toml of your rules. ', h('a', { href: OWN.replace(/#.*/, '#use-a-model-that-somebody-has-published') }, 'How to write a rule')),
-      facts([['Describes', Object.keys(m.chains).length ? h('span', {}, where(m) + ', ' + since(m)) : ''], ['Used by', h('span', {}, ...m.by.flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)]))], ['ID', cid]])].flat(2)
+      facts([['Describes', placed(m) ? h('span', {}, where(cid, m) + ', ' + since(cid, m)) : ''], ['Used by', h('span', {}, ...m.by.flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)]))], ['ID', cid]])].flat(2)
   },
   name(name, p, f, wide) {
     const at = read.isName(name), list = f.proofs.length ? f.proofs : (p?.proofs || []).map(x => ({ ...x, by: name, seen: Date.now() / 1000, checked: !!data.checked[x.cid] }))
@@ -232,7 +245,7 @@ const pages = {
       gone?.kind === 'wrong' ? null : [h('h2', {}, 'Check a contract'), run(command(cid, inputs))],
       r?.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
       data.lean[cid] ? [h('h2', {}, 'The rule in Lean'), h('div', { class: 'box' }, h('pre', {}, data.lean[cid]))] : null,
-      facts([['Environment', r?.model && h('a', { href: '#' + r.model }, known.models[r.model] && Object.keys(known.models[r.model].chains).length ? where(known.models[r.model]) : short(r.model))], ['ID', cid]])].flat(2)
+      facts([['Environment', r?.model && h('a', { href: '#' + r.model }, known.models[r.model] && (placed(known.models[r.model]) || bare.has(r.model)) ? where(r.model, known.models[r.model]) : short(r.model))], ['ID', cid]])].flat(2)
   },
   proof(x, inputs) {
     const at = known.contracts[x.contract]?.address, live = x.claim[0] === 'I', needs = inputs.filter(i => i.startsWith('wallet:')).map(i => i.slice(7))
@@ -257,6 +270,7 @@ async function answer(q, wide) {
   // The first page of the feed says which models there are, and the page of a publisher names all of its rules
   if (read.isCid(q)) {
     const m = known.models[q] || (await feed({}, wide)).models[q]
+    if (wide) await weigh(known.models)
     if (m) { await Promise.all(m.by.map(name => feed({ by: name }, wide))); return pages.model(q, m) }
   }
   const inputs = cid => read.inputs(cid).catch(() => [])
@@ -276,7 +290,7 @@ async function answer(q, wide) {
   }
   if (/^[0-9a-f]{64}$/.test(q)) return pages.contract(q, '', await feed({ contract: q }, wide))
   if (/^(0x)?([0-9a-f]{2}){20,}$/.test(q)) { const hash = read.hex(await read.sha256(read.unhex(q))); return pages.contract(hash, '', await feed({ contract: hash }, wide)) }
-  if (!read.isCid(q)) return pages.all(await feed({ q }, wide), { q })
+  if (!read.isCid(q)) { const f = await feed({ q }, wide); if (wide) await weigh(f.models); return pages.all(f, { q }) }
   const about = await feed({ rule: q }, wide)
   // A withdrawn rule has no command, so nobody has to wait for its block
   if (about.rules[q]) return pages.rule(q, about, about.rules[q].replaced?.kind === 'wrong' ? [] : await inputs(q))
