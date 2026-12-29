@@ -1,5 +1,5 @@
 import * as read from './read.js'
-import { table, page } from './feed.js'
+import { table, page, fair, owner } from './feed.js'
 
 const $ = id => document.getElementById(id)
 const h = (tag, props = {}, ...kids) => {
@@ -75,6 +75,8 @@ async function feed(ask, wide) {
   return {
     proofs: [...rows.values()].sort((a, b) => b.seen - a.seen), rules, contracts, writers: [...writers.values()].sort((a, b) => b.seen - a.seen),
     open: [...new Set(all.flatMap(f => f.open))].filter(cid => rules[cid] && !rules[cid].proofs && !rules[cid].replaced),
+    // An index that does not list rules yet still names those without a proof
+    shown: fair(all.flatMap(f => [...f.shown || [], ...f.open]), cid => rules[cid]),
     next: Math.max(...all.map(f => f.next || 0)), heard: all.length - 1, listed: all.slice(1).some(f => f.writers.some(w => w.name === ask.by))
   }
 }
@@ -134,6 +136,19 @@ const row = (x, without = '') => h('li', { class: 'entry' + (without ? ' two' : 
 const rows = (list, without) => list.length ? h('ol', { class: 'feed' }, list.map(x => row(x, without))) : h('p', { class: 'none' }, 'No proof yet')
 const rule = cid => h('li', { class: 'entry two' }, h('div', {}, h('a', { class: 'q', href: '#' + cid }, question(cid)), h('small', { class: 'id' }, titled(cid))),
   h('div', { class: 'what' }, known.rules[cid].proofs ? plural(known.rules[cid].proofs, 'proof') : h('a', { href: '#' + cid }, 'Prove it')))
+/** One rule on the first page. An owner with more rules than fit has a link to them in its last row. */
+const ruled = (cid, rest) => { const r = known.rules[cid]; return h('li', { class: 'entry' },
+  h('div', {}, who(r.by)),
+  h('div', {}, h('a', { class: 'q', href: '#' + cid }, question(cid)), h('small', { class: 'id' }, titled(cid))),
+  h('div', { class: 'what' }, h('a', { href: '#' + cid }, r.proofs ? plural(r.proofs, 'proof') : 'Prove it'),
+    rest ? h('small', {}, h('a', { href: '#' + rest }, 'More by ' + rest)) : null)) }
+const listing = f => {
+  const here = new Map(), by = cid => known.rules[cid].by
+  for (const cid of f.shown) here.set(by(cid), (here.get(by(cid)) || 0) + 1)
+  // The name that has rules which are not in the list, for each owner
+  const rest = new Map(f.writers.filter(w => read.isName(w.name) && w.rules > (here.get(w.name) || 0)).map(w => [owner(w.name), w.name]))
+  return h('ol', { class: 'feed' }, f.shown.map((cid, i) => ruled(cid, f.shown.findLastIndex(c => owner(by(c)) === owner(by(cid))) === i && rest.get(owner(by(cid))))))
+}
 const more = (ask, f) => {
   if (!f.next) return null
   const button = h('button', { class: 'tag', onclick: async () => {
@@ -155,10 +170,10 @@ const command = (cid, inputs, target = '0x…') => `ethotype check ${label(cid)}
 
 const pages = {
   all(f, ask) {
-    if (ask.q && !f.proofs.length && !f.open.length && !f.writers.length) throw Error(`Nothing has “${ask.q}” in it`)
+    if (ask.q && !f.proofs.length && !f.shown.length && !f.writers.length) throw Error(`Nothing has “${ask.q}” in it`)
     return [
+      f.shown.length ? [h('h2', {}, 'Rules'), listing(f)] : null,
       f.proofs.length ? [h('h2', {}, ask.q ? 'Proofs' : 'New proofs'), rows(f.proofs), more(ask, f)] : null,
-      f.open.length ? [h('h2', {}, 'Rules that wait for a proof'), h('ol', { class: 'feed' }, f.open.map(rule))] : null,
       f.writers.length ? [h('h2', {}, 'Publishers'), h('ul', { class: 'writers' }, f.writers.map(w => h('li', {}, who(w.name), h('small', {}, counts(w)))))] : null
     ].flat()
   },

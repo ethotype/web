@@ -5,6 +5,14 @@ const cut = text => text.length > 240 ? text.slice(0, 239) + '…' : text
 /** Everything without a name is one owner. */
 export const owner = name => name.includes('.') ? name.split('.').slice(-2).join('.') : ''
 
+/** The rules for a first page, newest first. One owner cannot fill it. get: cid -> what is known about the rule. */
+export function fair(cids, get) {
+  const count = new Map()
+  return [...new Set(cids)].filter(cid => get(cid) && !get(cid).replaced)
+    .sort((a, b) => get(b).seen - get(a).seen || (get(a).by < get(b).by ? -1 : get(a).by > get(b).by ? 1 : a < b ? -1 : 1))
+    .filter(cid => { const o = owner(get(cid).by), n = (count.get(o) || 0) + 1; count.set(o, n); return n <= EACH }).slice(0, PAGE)
+}
+
 /**
  * publishers: name -> { rules, replaced, proofs, indexer, unnamed }, seen: what is known about each proof, rule and contract.
  * home: what the protocol itself has replaced.
@@ -74,9 +82,11 @@ export function page({ proofs, rules, writers }, contracts, ask) {
   const open = front ? [...rules].filter(([, r]) => !r.proofs && !r.replaced && (!ask.by || r.by === ask.by) && has(r.label, r.summary, r.by)).sort((a, b) => b[1].seen - a[1].seen).slice(0, PAGE) : []
   // The page of a publisher has all of its rules, also those that only others have proved
   const theirs = ask.by ? [...rules.keys()].filter(cid => rules.get(cid).by === ask.by && !old(cid)).slice(0, ALL) : []
-  const named = new Set([...part.map(x => x.rule), ...open.map(([cid]) => cid), ...theirs, ...ask.rule ? [ask.rule] : []])
+  // The first page lists rules too, with or without a proof
+  const shown = front && !ask.by ? fair([...rules.keys()].filter(cid => has(rules.get(cid).label, rules.get(cid).summary, rules.get(cid).by)), cid => rules.get(cid)) : []
+  const named = new Set([...part.map(x => x.rule), ...open.map(([cid]) => cid), ...shown, ...theirs, ...ask.rule ? [ask.rule] : []])
   return {
-    total: found.length, next: skip + PAGE < found.length ? skip + PAGE : null, proofs: part, open: open.map(([cid]) => cid),
+    total: found.length, next: skip + PAGE < found.length ? skip + PAGE : null, proofs: part, open: open.map(([cid]) => cid), shown,
     rules: Object.fromEntries([...named].filter(c => rules.has(c)).map(c => [c, rules.get(c)])),
     contracts: Object.fromEntries([...new Set([...part.map(x => x.contract), ...ask.contract ? [ask.contract] : []])].filter(h => contracts[h]).map(h => [h, contracts[h]])),
     writers: front ? writers.filter(w => (!ask.by || w.name === ask.by) && has(w.name)).slice(0, PAGE) : []
