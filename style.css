@@ -51,6 +51,9 @@ nav a:hover,nav a[aria-current]{border-color:var(--blue)}
 .night h3{font-weight:600}
 .parts svg{width:64px;height:68px;margin-bottom:16px;fill:light-dark(#d9dcee,#2a3164)}.parts .on{fill:var(--blue)}
 .parts p{color:var(--soft);max-width:32em}
+.why svg{width:100%;max-width:311px;display:block;margin-bottom:18px;fill:light-dark(#d9dcee,#2a3164)}.why .on{fill:var(--blue)}
+.why .ln{fill:none;stroke:light-dark(#b7bde2,#424b8c);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.why .by{fill:var(--bg);opacity:.6}
+.why text{fill:var(--soft);font-size:13px}.why .ok{fill:var(--bg);font:700 16px Mono,ui-monospace,monospace;letter-spacing:.04em}.why p{color:var(--soft);max-width:32em}
 
 .look{background:light-dark(#eef0fd,#121842);padding-block:clamp(28px,4vw,52px)}
 #find{max-width:760px}#title:not([hidden])+#find{margin-top:22px}#find label{display:block;margin-bottom:8px;color:var(--soft);font-size:15px}
@@ -66,8 +69,6 @@ input{flex:1;font:16px Mono,monospace;color:var(--ink);background:var(--bg);bord
 .entry small,.writers small,.by small{display:block;font-size:15px;color:var(--soft);margin-top:3px}.entry small.id{font-size:14px}.entry small a{color:inherit}
 .who{display:inline-flex;align-items:center;gap:9px;color:var(--ink);font-weight:680;text-decoration:none;overflow-wrap:anywhere}.who:hover{color:var(--blue)}
 .entry .who+small,.writers .who+small{padding-left:33px;margin-top:-2px}
-/* The front page shows what is proved. When it came is in the explorer. */
-#latest .who+small{display:none}
 .mark{flex:none;width:24px}.mark svg{display:block;width:100%}.mark path{stroke:var(--bg);stroke-width:1.5}
 .q{color:var(--ink);text-decoration:none;font-weight:600;line-height:1.35}.q:hover{color:var(--blue)}
 .what>a{font-weight:600;overflow-wrap:anywhere}

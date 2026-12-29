@@ -267,10 +267,7 @@ async function show() {
   scrollTo(0, 0)
   await ready
   if (mine !== turn || at === 'formats') return
-  if (at === 'home') {
-    for (const wide of [false, true]) { const f = await feed({}, wide); if (mine === turn) $('latest').replaceChildren(rows(f.proofs.slice(0, 6))) }
-    return
-  }
+  if (at === 'home') return
   const ask = q === 'explore' ? '' : /^(0x|baf)/i.test(q) || read.isName(q.toLowerCase()) ? q.toLowerCase() : q
   if (document.activeElement !== $('q')) $('q').value = ask
   $('title').hidden = !!ask
