@@ -146,6 +146,10 @@ const more = (ask, f) => {
 }
 const copy = (button, text) => navigator.clipboard.writeText(text).then(() => { const was = button.textContent; button.textContent = 'Copied'; setTimeout(() => { button.textContent = was }, 1400) }, () => {})
 const run = text => h('div', { class: 'box run' }, h('pre', {}, text), h('button', { onclick: e => copy(e.currentTarget, text) }, 'Copy'))
+// A chat reads no script, so a link to this page shows the same preview for everything. The first index has a page for
+// each name, rule, proof and contract, which carries its own preview and leads back here.
+const share = q => h('p', { class: 'after' }, h('button', { class: 'tag', onclick: e => copy(e.currentTarget, data.indexers[0].replace(/\/+$/, '') + '/link/' + q) }, 'Copy link'))
+const linked = q => data.indexers[0] && (read.isName(q) || read.isCid(q) || /^(0x[0-9a-f]{40}|[0-9a-f]{64})$/.test(q))
 const facts = list => h('dl', {}, list.filter(r => r && r[1]).flatMap(([k, v]) => [h('dt', {}, k), h('dd', { class: typeof v === 'string' && v.length > 30 ? 'id' : null }, v)]))
 const command = (cid, inputs, target = '0x…') => `ethotype check ${label(cid)} \\\n  ${target}${inputs.filter(i => i.startsWith('wallet:')).map(i => ` \\\n  --input ${i.slice(7)}=0x…`).join('')}`
 
@@ -275,10 +279,10 @@ async function show() {
   // First what this page has, then what the indexes and the network add
   let shown = false
   for (const wide of [false, true]) {
-    let result
-    try { result = await answer(ask, wide) } catch (e) { result = !wide || shown ? null : [h('h1', {}, 'Nothing found'), h('p', { class: 'text' }, (e?.message || 'Try another word') + '.')] }
+    let result, found = true
+    try { result = await answer(ask, wide) } catch (e) { found = false; result = !wide || shown ? null : [h('h1', {}, 'Nothing found'), h('p', { class: 'text' }, (e?.message || 'Try another word') + '.')] }
     if (mine !== turn) return
-    if (result) { shown = true; $('out').replaceChildren(...result.flat().filter(Boolean)) }
+    if (result) { shown = true; $('out').replaceChildren(...result.flat().filter(Boolean), ...found && linked(ask) ? [share(ask)] : []) }
   }
 }
 
