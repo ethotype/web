@@ -1,5 +1,7 @@
 // What people see: the newest proofs, with the name of whoever published each one first.
 
+import { isName } from './read.js'
+
 const PAGE = 40, EACH = 3, ALL = 200
 const cut = text => text.length > 240 ? text.slice(0, 239) + '…' : text
 /** Everything without a name is one owner. */
@@ -13,8 +15,34 @@ export function fair(cids, get) {
     .filter(cid => { const o = owner(get(cid).by), n = (count.get(o) || 0) + 1; count.set(o, n); return n <= EACH }).slice(0, PAGE)
 }
 
+// A rule counts once, even when several publishers list it. A chain may be named
+// in another document, so collect version starts after finding the models in use.
+function environments(publishers, rules) {
+  const named = [...publishers].filter(([name, p]) => !p.indexer && !p.unnamed && isName(name))
+  const models = new Map()
+  for (const [name, p] of named) for (const { cid, model } of p.rules) {
+    const r = rules.get(cid)
+    if (!model || r?.model !== model || r.replaced) continue
+    if (!models.has(model)) models.set(model, { rules: new Set(), by: new Set(), chains: new Map() })
+    const m = models.get(model)
+    m.rules.add(cid)
+    m.by.add(name)
+  }
+  for (const [, p] of named) for (const { chain, from, model } of p.places || []) {
+    const m = models.get(model)
+    if (!m) continue
+    if (!m.chains.has(chain)) m.chains.set(chain, new Set())
+    m.chains.get(chain).add(from)
+  }
+  const sorted = [...models].sort(([a, x], [b, y]) => y.rules.size - x.rules.size || (a < b ? -1 : 1))
+  return new Map(sorted.map(([cid, m]) => [cid, {
+    rules: m.rules.size, by: [...m.by].sort(),
+    chains: Object.fromEntries([...m.chains.keys()].sort().map(chain => [chain, [...m.chains.get(chain)].sort((a, b) => a - b)]))
+  }]))
+}
+
 /**
- * publishers: name -> { rules, replaced, proofs, indexer, unnamed }, seen: what is known about each proof, rule and contract.
+ * publishers: name -> { rules, replaced, places, proofs, indexer, unnamed }, seen: what is known about each proof, rule and contract.
  * home: what the protocol itself has replaced.
  * There is one row for each rule and contract. A copy or a second version does not get to the top again.
  */
@@ -42,13 +70,12 @@ export function table({ publishers, seen, accepted, refused, home = [] }) {
     if (p.indexer || p.unnamed) continue
     for (const { old, by, kind, reason } of p.replaced || []) {
       const known = seen.rules[old], next = p.rules.find(r => r.cid === by), about = known?.label ? known : next
-      if (known ? known.by === name : next) rules.set(old, { label: about?.label || '', summary: cut(about?.summary || ''), by: name, seen: known?.seen || 0, proofs: 0, model: known?.model, replaced: { by, kind, reason } })
+      if (known ? known.by === name : next) rules.set(old, { label: about?.label || '', summary: cut(about?.summary || ''), by: name, seen: known?.seen || 0, proofs: 0, model: known?.model || rules.get(old)?.model || '', replaced: { by, kind, reason } })
     }
   }
   for (const r of rules.values()) {
     const bad = r.model && [...publishers.get(r.by)?.replaced || [], ...home].find(x => x.old === r.model && x.kind === 'wrong')
     if (bad && r.replaced?.kind !== 'wrong') r.replaced = { by: '', kind: 'wrong', reason: bad.reason }
-    delete r.model
   }
   const proofs = [...rows.values()].sort((a, b) => b.seen - a.seen || (a.cid < b.cid ? -1 : 1))
   for (const x of proofs) {
@@ -57,11 +84,11 @@ export function table({ publishers, seen, accepted, refused, home = [] }) {
     if (r) r.proofs++
   }
   for (const r of rules.values()) { const w = writers.get(r.by); if (w) { w.rules += !r.replaced; w.seen = Math.max(w.seen, r.seen) } }
-  return { proofs, rules, writers: [...writers.values()].filter(w => w.rules || w.proofs).sort((a, b) => b.seen - a.seen || (a.name < b.name ? -1 : 1)) }
+  return { proofs, rules, models: environments(publishers, rules), writers: [...writers.values()].filter(w => w.rules || w.proofs).sort((a, b) => b.seen - a.seen || (a.name < b.name ? -1 : 1)) }
 }
 
 /** ask: q (words), rule, contract, by, skip */
-export function page({ proofs, rules, writers }, contracts, ask) {
+export function page({ proofs, rules, writers, models }, contracts, ask) {
   const words = (ask.q || '').toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8)
   const has = (...texts) => { const all = texts.join(' ').toLowerCase(); return words.every(w => all.includes(w)) }
   const old = cid => rules.get(cid)?.replaced
@@ -84,9 +111,15 @@ export function page({ proofs, rules, writers }, contracts, ask) {
   const theirs = ask.by ? [...rules.keys()].filter(cid => rules.get(cid).by === ask.by && !old(cid)).slice(0, ALL) : []
   // The first page lists rules too, with or without a proof
   const shown = front && !ask.by ? fair([...rules.keys()].filter(cid => has(rules.get(cid).label, rules.get(cid).summary, rules.get(cid).by)), cid => rules.get(cid)) : []
+  const first = []
+  if (front && !ask.by && !words.length && !skip) for (const entry of models) {
+    first.push(entry)
+    if (first.length === PAGE) break
+  }
   const named = new Set([...part.map(x => x.rule), ...open.map(([cid]) => cid), ...shown, ...theirs, ...ask.rule ? [ask.rule] : []])
   return {
     total: found.length, next: skip + PAGE < found.length ? skip + PAGE : null, proofs: part, open: open.map(([cid]) => cid), shown,
+    models: Object.fromEntries(first),
     rules: Object.fromEntries([...named].filter(c => rules.has(c)).map(c => [c, rules.get(c)])),
     contracts: Object.fromEntries([...new Set([...part.map(x => x.contract), ...ask.contract ? [ask.contract] : []])].filter(h => contracts[h]).map(h => [h, contracts[h]])),
     writers: front ? writers.filter(w => (!ask.by || w.name === ask.by) && has(w.name)).slice(0, PAGE) : []

@@ -61,26 +61,32 @@ async function feed(ask, wide) {
     return found
   })) : []
   const all = [local(ask), ...answers.filter(a => a.status === 'fulfilled').map(a => a.value)]
-  const rows = new Map(), rules = {}, writers = new Map(), contracts = Object.assign({}, ...all.map(f => f.contracts), data.contracts)
+  const rows = new Map(), rules = {}, models = {}, writers = new Map(), contracts = Object.assign({}, ...all.map(f => f.contracts), data.contracts)
   for (const f of all) {
     for (const x of f.proofs) {
       const key = x.rule + x.contract, old = rows.get(key)
       rows.set(key, old ? { ...x.seen < old.seen ? x : old, checked: x.checked || old.checked, checks: [...old.checks || [], ...x.checks || []], on: old.on || x.on } : x)
     }
     // Only the author of a rule can replace it, so this never comes from somebody else
-    for (const [cid, r] of Object.entries(f.rules)) rules[cid] = { ...r, replaced: r.replaced || (rules[cid]?.by === r.by ? rules[cid].replaced : undefined), proofs: Math.max(r.proofs, rules[cid]?.proofs || 0) }
+    for (const [cid, r] of Object.entries(f.rules)) rules[cid] = { ...r, model: r.model || rules[cid]?.model || '', replaced: r.replaced || (rules[cid]?.by === r.by ? rules[cid].replaced : undefined), proofs: Math.max(r.proofs, rules[cid]?.proofs || 0) }
+    // An index of before knows no models. What several say about one is put together
+    for (const [cid, m] of Object.entries(f.models || {})) {
+      const old = models[cid] || { rules: 0, by: [], chains: {} }, chains = { ...old.chains }
+      for (const [chain, starts] of Object.entries(m.chains)) chains[chain] = [...new Set([...chains[chain] || [], ...starts])].sort((a, b) => a - b)
+      models[cid] = { rules: Math.max(old.rules, m.rules), by: [...new Set([...old.by, ...m.by])].sort(), chains }
+    }
     for (const w of f.writers) { const old = writers.get(w.name); writers.set(w.name, old ? { ...w, rules: Math.max(w.rules, old.rules), proofs: Math.max(w.proofs, old.proofs) } : w) }
   }
-  Object.assign(known.contracts, contracts); Object.assign(known.rules, rules)
+  Object.assign(known.contracts, contracts); Object.assign(known.rules, rules); Object.assign(known.models, models)
   return {
-    proofs: [...rows.values()].sort((a, b) => b.seen - a.seen), rules, contracts, writers: [...writers.values()].sort((a, b) => b.seen - a.seen),
+    proofs: [...rows.values()].sort((a, b) => b.seen - a.seen), rules, contracts, models, writers: [...writers.values()].sort((a, b) => b.seen - a.seen),
     open: [...new Set(all.flatMap(f => f.open))].filter(cid => rules[cid] && !rules[cid].proofs && !rules[cid].replaced),
     // An index that does not list rules yet still names those without a proof
     shown: fair(all.flatMap(f => [...f.shown || [], ...f.open]), cid => rules[cid]),
     next: Math.max(...all.map(f => f.next || 0)), heard: all.length - 1, listed: all.slice(1).some(f => f.writers.some(w => w.name === ask.by))
   }
 }
-const known = { contracts: {}, rules: {} }
+const known = { contracts: {}, rules: {}, models: {} }
 
 /** Ask the indexes to read a name now. */
 async function add(name, contracts = []) {
@@ -153,25 +159,13 @@ const listing = f => {
 
 const CHAINS = { 'eip155:1': 'Ethereum' }
 const month = at => new Date(at * 1000).toLocaleDateString('en', { month: 'short', year: 'numeric' })
-function models() {
-  const all = new Map(), get = cid => all.get(cid) || all.set(cid, { cid, rules: new Set(), by: new Set(), chains: new Map() }).get(cid)
-  for (const [name, p] of publishers) {
-    if (!read.isName(name)) continue
-    for (const r of p.rules) { const m = get(r.model); m.rules.add(r.cid); m.by.add(name) }
-    // A chain changes with every fork. A row says which model describes the version that begins then
-    for (const x of p.places || []) if (all.has(x.model)) {
-      const starts = get(x.model).chains.get(x.chain) || get(x.model).chains.set(x.chain, new Set()).get(x.chain)
-      starts.add(x.from)
-    }
-  }
-  return [...all.values()].sort((a, b) => b.rules.size - a.rules.size || (a.cid < b.cid ? -1 : 1))
-}
-const where = m => [...m.chains.keys()].map(c => CHAINS[c] || c).join(', ') || 'No chain named'
-const since = m => [...m.chains.values()].map(starts => { const at = [...starts].sort((a, b) => a - b); return at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}` }).join(', ')
-const model = m => h('li', { class: 'entry' },
-  h('div', {}, h('a', { class: 'q', href: '#' + m.cid }, where(m)), h('small', { class: 'id' }, short(m.cid))),
-  h('div', {}, 'Used by ' + [...m.by].join(', '), h('small', {}, since(m))),
-  h('div', { class: 'what' }, h('a', { href: '#' + m.cid }, plural(m.rules.size, 'rule'))))
+const where = m => Object.keys(m.chains).map(c => CHAINS[c] || c).join(', ') || 'No chain named'
+const since = m => Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
+const ordered = models => Object.entries(models).sort(([a, x], [b, y]) => y.rules - x.rules || (a < b ? -1 : 1))
+const model = ([cid, m]) => h('li', { class: 'entry' },
+  h('div', {}, h('a', { class: 'q', href: '#' + cid }, where(m)), h('small', { class: 'id' }, short(cid))),
+  h('div', {}, 'Used by ' + m.by.join(', '), h('small', {}, since(m))),
+  h('div', { class: 'what' }, h('a', { href: '#' + cid }, plural(m.rules, 'rule'))))
 const OWN = 'https://github.com/ethotype/cli/blob/main/docs/authoring.md#bring-your-own-definitions'
 
 const more = (ask, f) => {
@@ -198,18 +192,18 @@ const pages = {
     if (ask.q && !f.proofs.length && !f.shown.length && !f.writers.length) throw Error(`Nothing has “${ask.q}” in it`)
     return [
       f.shown.length ? [h('h2', {}, 'Rules'), listing(f)] : null,
-      !ask.q && models().length ? [h('h2', {}, 'Environments'), h('ol', { class: 'feed' }, models().slice(0, 12).map(model)), h('p', { class: 'after' }, h('a', { href: OWN }, 'Bring your own environment'))] : null,
+      Object.keys(f.models).length ? [h('h2', {}, 'Environments'), h('ol', { class: 'feed' }, ordered(f.models).slice(0, 12).map(model)), h('p', { class: 'after' }, h('a', { href: OWN }, 'Bring your own environment'))] : null,
       f.proofs.length ? [h('h2', {}, ask.q ? 'Proofs' : 'New proofs'), rows(f.proofs), more(ask, f)] : null,
       f.writers.length ? [h('h2', {}, 'Publishers'), h('ul', { class: 'writers' }, f.writers.map(w => h('li', {}, who(w.name), h('small', {}, counts(w)))))] : null
     ].flat()
   },
-  model(m) {
-    const rules = [...m.rules].filter(cid => known.rules[cid] && !known.rules[cid].replaced)
-    return [h('h1', {}, m.chains.size ? 'An environment for ' + where(m) : 'An environment'),
+  model(cid, m) {
+    const rules = Object.keys(known.rules).filter(r => known.rules[r].model === cid && !known.rules[r].replaced)
+    return [h('h1', {}, Object.keys(m.chains).length ? 'An environment for ' + where(m) : 'An environment'),
       h('p', { class: 'text' }, 'The exact description of the machine that a rule is written for. A proof holds for this machine.'),
       rules.length ? [h('h2', {}, 'Rules written for it'), h('ol', { class: 'feed' }, rules.map(rule))] : null,
-      h('h2', {}, 'Write a rule for it'), run('model = "' + m.cid + '"'), h('p', { class: 'text' }, 'This line goes into the ethotype.toml of your rules. ', h('a', { href: OWN.replace(/#.*/, '#use-a-model-that-somebody-has-published') }, 'How to write a rule')),
-      facts([['Describes', m.chains.size ? h('span', {}, where(m) + ', ' + since(m)) : ''], ['Used by', h('span', {}, ...[...m.by].flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)]))], ['ID', m.cid]])].flat(2)
+      h('h2', {}, 'Write a rule for it'), run('model = "' + cid + '"'), h('p', { class: 'text' }, 'This line goes into the ethotype.toml of your rules. ', h('a', { href: OWN.replace(/#.*/, '#use-a-model-that-somebody-has-published') }, 'How to write a rule')),
+      facts([['Describes', Object.keys(m.chains).length ? h('span', {}, where(m) + ', ' + since(m)) : ''], ['Used by', h('span', {}, ...m.by.flatMap((name, i) => [i ? ', ' : '', h('a', { href: '#' + name }, name)]))], ['ID', cid]])].flat(2)
   },
   name(name, p, f, wide) {
     const at = read.isName(name), list = f.proofs.length ? f.proofs : (p?.proofs || []).map(x => ({ ...x, by: name, seen: Date.now() / 1000, checked: !!data.checked[x.cid] }))
@@ -238,7 +232,7 @@ const pages = {
       gone?.kind === 'wrong' ? null : [h('h2', {}, 'Check a contract'), run(command(cid, inputs))],
       r?.fail ? h('p', { class: 'text' }, h('b', {}, 'FAIL means: '), r.fail) : null,
       data.lean[cid] ? [h('h2', {}, 'The rule in Lean'), h('div', { class: 'box' }, h('pre', {}, data.lean[cid]))] : null,
-      facts([['Environment', (m => m && h('a', { href: '#' + m.cid }, m.chains.size ? where(m) : short(m.cid)))(models().find(m => m.rules.has(cid)))], ['ID', cid]])].flat(2)
+      facts([['Environment', r?.model && h('a', { href: '#' + r.model }, known.models[r.model] && Object.keys(known.models[r.model].chains).length ? where(known.models[r.model]) : short(r.model))], ['ID', cid]])].flat(2)
   },
   proof(x, inputs) {
     const at = known.contracts[x.contract]?.address, live = x.claim[0] === 'I', needs = inputs.filter(i => i.startsWith('wallet:')).map(i => i.slice(7))
@@ -260,9 +254,11 @@ const pages = {
 
 // Decide what somebody looks for, and answer with a page
 async function answer(q, wide) {
-  const env = read.isCid(q) && models().find(m => m.cid === q)
-  // The page of a publisher names all of its rules
-  if (env) { await Promise.all([...env.by].map(name => feed({ by: name }, wide))); return pages.model(env) }
+  // The first page of the feed says which models there are, and the page of a publisher names all of its rules
+  if (read.isCid(q)) {
+    const m = known.models[q] || (await feed({}, wide)).models[q]
+    if (m) { await Promise.all(m.by.map(name => feed({ by: name }, wide))); return pages.model(q, m) }
+  }
   const inputs = cid => read.inputs(cid).catch(() => [])
   if (read.isName(q)) {
     const [p, f] = await Promise.allSettled([wide || data.names[q] ? load(q, wide) : Promise.reject(), feed({ by: q }, wide)])
