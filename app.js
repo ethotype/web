@@ -186,16 +186,16 @@ const weigh = models => Promise.all(Object.entries(models).filter(([cid, m]) => 
 }))
 const where = (cid, m) => Object.keys(m.chains).map(c => PLACES[c] || c).join(', ') || (bare.has(cid) ? 'The code alone' : 'An environment')
 const since = (cid, m) => bare.has(cid) ? 'no machine behind it' : Object.values(m.chains).map(at => at.length < 2 ? 'the version of ' + month(at[0]) : `${at.length} versions, ${month(at[0])} to ${month(at.at(-1))}`).join(', ')
+const BARE = 'code-alone'   // what every reader calls a model without parts; no document gives it to a model
 /** What the publishers that this page has read say about a model. Each one speaks for itself, so each word comes with its name. */
 const said = cid => {
   const own = [...publishers].filter(([name]) => read.isName(name)).flatMap(([name, p]) => (p.models || []).filter(m => m.cid === cid).map(m => ({ ...m, by: name })))
   // An index can pass on the words of publishers that this page has not read. A feed without them leaves it to the documents
   const line = (x, most) => typeof x === 'string' ? x.slice(0, most) : ''
-  const passed = (known.models[cid]?.said || []).filter(s => s && read.isName(s.by) && line(s.name, 64) && !own.some(o => o.by === s.by))
+  const passed = (known.models[cid]?.said || []).filter(s => s && read.isName(s.by) && line(s.name, 64) && s.name !== BARE && !own.some(o => o.by === s.by))
     .map(s => ({ cid, by: s.by, name: line(s.name, 64), summary: line(s.summary, 160), gaps: line(s.gaps, 160), details: '' }))
   return [...own, ...passed].sort((a, b) => a.by < b.by ? -1 : 1)
 }
-const BARE = 'code-alone'   // what every reader calls a model without parts
 /** Every name of a model, with those who use it. */
 const called = cid => { const all = new Map(); for (const s of said(cid)) all.set(s.name, [...all.get(s.name) || [], s.by]); return [...all] }
 /** The names of its rules say what a model is for, as long as it has no name of its own. */

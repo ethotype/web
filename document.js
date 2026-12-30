@@ -135,6 +135,8 @@ const FIELDS = {
   // What a publisher calls a model and says about it. One row for a model
   models: { model: [link(DAG), 1], name: [name, 1], summary: [line(160)], gaps: [line(160)], details: [line(1200)] }
 }
+/** What every reader calls a model without parts. No document gives that name to a model. */
+export const BARE = 'code-alone'
 const byText = key => (a, b) => compare(bytes(a[key]), bytes(b[key]))
 const model = row => row.model ? id(row.model) : new Uint8Array()
 export const ORDER = {
@@ -160,6 +162,7 @@ function lists(doc, which) {
         if (row.code && compare(id(row.code).subarray(4), row.contract)) no('the code of a contract')
       }
       if (key === 'replaced' && row.by && !isId(row.old)) no('a program has no successor here')
+      if (key === 'models' && row.name === BARE) no('the name that readers have for the model without parts')
       if (key === 'places') {
         if (last && last.chain === row.chain && last.from === row.from && last.fork !== row.fork) no('two forks at one time')
         if (row.chain.startsWith('eip155:') && (!/^eip155:[1-9][0-9]*$/.test(row.chain) || row.fork && !/^0x[0-9a-f]{8}$/.test(row.fork))) no('a chain or a fork')
