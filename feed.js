@@ -1,5 +1,6 @@
 // What people see: the newest proofs, with the name of whoever published each one first.
 
+import { BARE } from './document.js'
 import { isName, LIMIT } from './read.js'
 
 const PAGE = 40, EACH = 3, ALL = 200
@@ -36,7 +37,7 @@ function environments(publishers, rules) {
       m.chains.get(chain).add(from)
     }
     for (const { cid, name, summary = '', gaps = '' } of p.models || []) {
-      models.get(cid)?.said.push({ by, name, summary, gaps })
+      if (name !== BARE) models.get(cid)?.said.push({ by, name, summary, gaps })
     }
   }
   const sorted = [...models].sort(([a, x], [b, y]) => y.rules.size - x.rules.size || (a < b ? -1 : 1))
