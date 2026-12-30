@@ -21,7 +21,7 @@ Two answers today: let everyone in and leave the risk with the user, or keep an 
 
 Needed: a language for proofs with a small, trusted checker. Nothing below depends on which one.
 
-![One form in three steps. The platform fills in the rule and the environment. The developer adds the contract and the proof. Anyone checks it.](certificate.png)
+![One form in three steps. The platform fills in the rule and the environment. The developer adds the code and the proof. Anyone checks it.](certificate.png)
 
 - **Rule.** A predicate over code, written in that language and published by the platform.
 - **Environment.** An exact description of the machine that runs the code, in the same language. A rule is stated on one environment. Both are named by hash and share one ID.
