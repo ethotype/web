@@ -1,5 +1,7 @@
 # The 3 party problem
 
+Posted on 2026-12-30: https://ethresear.ch/t/the-3-party-problem/26578
+
 **TLDR**: A platform that runs code from independent developers can publish a machine-checkable rule in place of an allowlist. A developer proves that their code keeps the rule; anyone checks the proof in seconds.
 
 ## The problem
@@ -53,7 +55,7 @@ Proofs became cheap while review became scarce. Missing was the fixed form: a ru
 - **Morpho's comment as a rule:** `quiet-transfer`. While `transfer` or `transferFrom` runs, the token starts no call and creates no contract. Proved for DAI and WETH; a check takes about four seconds.
 - **Hooks:** a rule that excludes one flaw behind the [$11 million Cork hack](https://dedaub.com/blog/the-11m-cork-protocol-hack-a-critical-lesson-in-uniswap-v4-hook-security/), proved for a [hook on mainnet](https://etherscan.io/address/0x57991106cb7aa27e2771beda0d6522f68524a888).
 - **Publication:** one record in a platform's ENS name or DNS domain names its rules on IPFS. Anybody can publish a proof, and an [indexer](https://github.com/ethotype/indexer) that anybody can run lists them.
-- **The reader:** defined in Lean too, with [six proved properties](https://github.com/ethotype/protocol/blob/main/PROTOCOL.md#what-is-promised), such as no verdict without a proof.
+- **The reader:** defined in Lean too, with [six proved properties](https://github.com/ethotype/protocol/blob/b79129cf76a9d4c87f39c98b63847aecb4c0fe42/PROTOCOL.md#what-is-promised), such as no verdict without a proof.
 
 [Published rules, environments and proofs](https://ethotype.eth.limo/#explore).
 
