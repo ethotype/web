@@ -1,6 +1,6 @@
 # The 3 party problem
 
-**TLDR**: A platform that runs code from independent developers can publish a machine-checkable rule in place of an allowlist. A developer proves that their code keeps the rule; anyone checks the proof in seconds. Below: the construction, what it establishes, and why it is affordable now.
+**TLDR**: A platform that runs code from independent developers can publish a machine-checkable rule in place of an allowlist. A developer proves that their code keeps the rule; anyone checks the proof in seconds.
 
 ## The problem
 
@@ -47,7 +47,7 @@ Proofs became cheap while review became scarce. Missing was the fixed form: a ru
 
 ## Ethotype
 
-[Ethotype](https://github.com/ethotype/protocol) is this construction with Lean as the language, as an open protocol.
+[Ethotype](https://github.com/ethotype/protocol) is this construction with Lean as the language, as an open protocol on ipfs.
 
 - **Environment for Ethereum:** the [Jaune](https://github.com/skbaek/jaune) model of the EVM.
 - **Morpho's comment as a rule:** `quiet-transfer`. While `transfer` or `transferFrom` runs, the token starts no call and creates no contract. Proved for DAI and WETH; a check takes about four seconds.
