@@ -1,10 +1,10 @@
 # The 3 party problem
 
-You trust a platform. **How much of that trust should an extension developer inherit?**
+You trust a platform. **Do you also have to trust everyone who builds on it?**
 
-You click *Deposit* on a lending platform you know. That same click runs code from a token developer you've never heard of.
+You click *Deposit* on a lending platform you know. That same click runs code from a token developer you've never heard of. Maybe an AI agent wrote it, and nobody has ever read it.
 
-On Morpho Blue, anyone can create a market for a new token. One assumption about that token lives in a [Solidity comment](https://github.com/morpho-org/morpho-blue/blob/019087435a57416792e0d6f074f65ca01c394a90/src/interfaces/IMorpho.sol#L104-L128).
+Take Morpho Blue, a lending protocol. We're not connected to them, it's just a good example. Anyone can create a market there for a new token. One assumption about that token lives in a [Solidity comment](https://github.com/morpho-org/morpho-blue/blob/019087435a57416792e0d6f074f65ca01c394a90/src/interfaces/IMorpho.sol#L104-L128).
 
 > The token should not re-enter Morpho on `transfer` nor `transferFrom`.
 
@@ -12,11 +12,15 @@ Market creation doesn't check this. You, the depositor, carry the risk.
 
 **The platform sets the rules, an independent developer writes the code, and you live with the consequences.** Browser extensions and app plugins have the same problem.
 
-Let's turn that comment into something you can check, one step at a time.
+A platform has two answers today. It lets everyone in and leaves the risk with you, or it keeps an allowlist and reviews every developer by hand.
+
+Today we're releasing [Ethotype](https://github.com/ethotype/protocol), an open protocol for a third answer. The platform publishes a rule instead of an allowlist, developers prove that their code keeps it, and nobody stands in between.
+
+Here is how that works, one step at a time.
 
 ## Step 1: The platform writes a rule
 
-A comment leaves room for interpretation. A rule doesn't. Morpho isn't involved here, so we wrote one from its public comment, `quiet-transfer`:
+A comment leaves room for interpretation. A rule doesn't. Let's play the platform and turn Morpho's comment into a rule, `quiet-transfer`:
 
 > While `transfer` or `transferFrom` runs, the token starts no call and creates no contract.
 
@@ -64,17 +68,25 @@ Checking the proof with Lean…
 PASS
 ```
 
-Your computer reads the bytecode from Ethereum, puts it into the rule and lets Lean check the proof. Once the model is on your machine, that takes about four seconds.
+Your computer reads the bytecode from Ethereum, puts it into the rule and lets Lean check the proof. The first time takes longer, because it also downloads Lean and the EVM description from Step 2. After that, a check takes about four seconds.
 
-So how much trust does the token developer inherit? **For this promise, none.** You trust the platform to choose the right rule, and you rely on the EVM model, the checker and your Ethereum node.
+This is more than a test or an audit. A test tries some cases, and the proof covers every input. An audit reads the source, and the proof is about the exact bytes that run.
+
+In practice you'd never type that command. Your wallet or the platform runs the same check before it shows you the *Deposit* button. Nobody had to review the token first.
+
+So do you have to trust the token developer? **For this promise, no.** You trust the platform to choose the right rule, and you rely on the EVM description, the checker and your Ethereum node.
 
 ## Why now?
 
-[Proof-carrying code](https://www.usenix.org/legacy/publications/library/proceedings/osdi96/full_papers/necula/html/index.html) dates from 1996: a system states its policy, and a stranger's program brings the proof. But hardly anyone could afford the proof. For the seL4 operating system kernel in 2009, it [took about 20 person-years](https://www.sigops.org/s/conferences/sosp/2009/papers/klein-sosp09.pdf) for 8,700 lines of C.
+**Agents write more code than people can review.** In a [study of 33,596 pull requests by agents](https://arxiv.org/abs/2605.02273) on GitHub, 84% show no recorded review by a person.
+
+An agent could deliver its program together with a certificate, and your device would check it before running anything.
+
+The idea isn't new. [Proof-carrying code](https://www.usenix.org/legacy/publications/library/proceedings/osdi96/full_papers/necula/html/index.html) dates from 1996: a system states its policy, and a stranger's program brings the proof. But hardly anyone could afford the proof. For the seL4 operating system kernel in 2009, it [took about 20 person-years](https://www.sigops.org/s/conferences/sosp/2009/papers/klein-sosp09.pdf) for 8,700 lines of C.
 
 This year, LLM agents [proved](https://arxiv.org/abs/2607.26306) that 35 production contracts follow their specifications. The nine hardest took six to 35 hours each, on two subscriptions of $200 a month. For Morpho Blue, the first prompt was enough.
 
-Now that a proof is affordable, what's missing is the form: a rule and its environment, published where every developer can pick them up. [Ethotype](https://github.com/ethotype/protocol) is an open protocol for that. Platforms publish rules under their ENS name or domain, and anyone can add proofs. An [indexer](https://github.com/ethotype/indexer), which anybody can run, helps to find them. It can omit a proof but can't make a false one pass.
+Now that a proof is affordable, what's missing is the form: a rule and its environment, published where every developer can pick them up. That's what Ethotype is for. Platforms publish rules under their ENS name or domain, and anyone can add proofs. An [indexer](https://github.com/ethotype/indexer), which anybody can run, helps to find them. It can omit a proof but can't make a false one pass.
 
 ## What this could enable
 
@@ -86,8 +98,6 @@ Now that a proof is affordable, what's missing is the form: a rule and its envir
 
 **Extensions outside Ethereum.** Only the environment changes. With an exact model of a plugin system, the rule could say: this spell checker never sends your text anywhere. Contracts come first because they're small and public, and their machine is precisely specified.
 
-**Code that nobody has read.** Agents write more code than people can review. An agent could deliver its program together with a certificate, and your device would check it before running anything.
+Platforms could stop approving developers and start publishing rules. **If you maintain an allowlist: what would you print on the form?** Tell us in the replies, or [open an issue](https://github.com/ethotype/protocol/issues).
 
-Platforms could stop approving developers and start publishing rules. **If you maintain an allowlist: what would you print on the form?**
-
-[Published rules and proofs](https://ethotype.eth.limo), [introduction with commands to try](https://github.com/johba37/proof-carrying-contracts).
+[Published rules, environments and proofs](https://ethotype.eth.limo/#explore), [introduction with commands to try](https://github.com/johba37/proof-carrying-contracts).
